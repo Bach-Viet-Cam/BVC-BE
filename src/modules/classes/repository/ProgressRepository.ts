@@ -33,7 +33,8 @@ export default class ProgressRepository {
 
   static async findMembers(classId: string): Promise<ProgressMemberRecord[]> {
     const members = await ProgressRepository.client.classMember.findMany({
-      where: { classId },
+      // Removed students (soft-removed, GBR-39) leave the progress board; their submissions stay in the database
+      where: { classId, ...ClassModel.activeMemberFilter },
       select: { user: { select: { id: true, username: true, studentCode: true } } }
     });
     return members.map((member) => ({ userId: member.user.id, username: member.user.username, studentCode: member.user.studentCode }));
