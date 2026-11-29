@@ -20,21 +20,30 @@ export default class AuthRepository {
     });
   }
 
-  static async findUserById(userId: string): Promise<Backend.UserRecord | null> {
-    return AuthRepository.client.user.findUnique({
+  static async activatePendingUser(userId: string): Promise<Backend.UserRecord> {
+    return AuthRepository.client.user.update({
       where: { id: userId },
+      data: { status: 'ACTIVE' },
       select: AuthModel.userSelect
     });
   }
 
-  static async createUserWithIdentity({ email, username, role, provider, providerId }: { email: string; username: string; role: Backend.UserRole; provider: string; providerId: string }): Promise<Backend.UserRecord> {
+  static async createStudentWithIdentity({ email, username, role, provider, providerId }: {
+    email: string;
+    username: string;
+    role: number;
+    provider: string;
+    providerId: string;
+  }): Promise<Backend.UserRecord> {
     return AuthRepository.client.user.create({
-      data: {
-        email,
-        username,
-        role,
-        identities: { create: { provider, providerId } }
-      },
+      data: { email, username, role, status: 'ACTIVE', identities: { create: { provider, providerId } } },
+      select: AuthModel.userSelect
+    });
+  }
+
+  static async findUserById(userId: string): Promise<Backend.UserRecord | null> {
+    return AuthRepository.client.user.findUnique({
+      where: { id: userId },
       select: AuthModel.userSelect
     });
   }
@@ -75,6 +84,20 @@ export default class AuthRepository {
     return AuthRepository.client.authSession.update({
       where: { id: sessionId },
       data: { refreshHash, expiresAt }
+    });
+  }
+
+  static async markLoggedIn(userId: string, status: Backend.UserStatus): Promise<unknown> {
+    return AuthRepository.client.user.update({
+      where: { id: userId },
+      data: { status, lastLoginAt: new Date() }
+    });
+  }
+
+  static async revokeSessionsByUser(userId: string): Promise<unknown> {
+    return AuthRepository.client.authSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() }
     });
   }
 }

@@ -22,9 +22,19 @@ logs/
 *.log
 npm-debug.log*
 
-# Prisma
-prisma/migrations/
-
 # Build
 dist/
 build/
+
+# Local file storage (FILE_STORAGE_LOCAL_ROOT); /storage/ is the old folder before the switch
+/storage/
+/storage-test/
+# Integration test runs (tests/itcAudioEnsemble.test.ts)
+/storage-itc/
+/storage-itc-rhythm/
+coverage/
+# Uploaded files (generated at runtime / by seed)
+/uploads/
+
+src/modules/practice/docs
+.claude/

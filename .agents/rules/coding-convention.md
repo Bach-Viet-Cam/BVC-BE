@@ -377,11 +377,18 @@ Store in `.env` only when:
 ```js
 // .env.example
 DATABASE_URL=postgresql://user:password@localhost:5432/dbname
-REDIS_URL=redis://localhost:6379
 API_KEY=your_api_key_here
 ```
 
 Current mail-related variables in this project:
+
+Current database variables:
+
+- `DATABASE_URL`: Postgres used by the app and by Prisma CLI. For local development use the
+  container from `docker-compose.dev.yml`: `postgresql://bvc:bvc_local@localhost:5433/bvc_dev`.
+- `TEST_DATABASE_URL`: Postgres used by integration tests (`npm test`). Tests truncate its
+  tables, so it must never point at a shared database. Default local value:
+  `postgresql://bvc:bvc_local@localhost:5433/bvc_test`.
 
 Current CORS variable:
 
@@ -403,6 +410,17 @@ Current CORS variable:
 - `SEPAY_WEBHOOK_SECRET`: secret key used to verify SePay webhook HMAC-SHA256 signatures
 - `SEPAY_WEBHOOK_TOLERANCE_SECONDS`: allowed timestamp drift in seconds for SePay webhook replay protection
 
+File storage and audio analysis variables:
+
+- `FILE_STORAGE_PROVIDER`: only `local` is supported; files are written under `FILE_STORAGE_LOCAL_ROOT`
+- `FILE_STORAGE_LOCAL_ROOT`: folder for every uploaded file (default `uploads`), served statically at `/uploads`
+- `FILE_STORAGE_PUBLIC_BASE_URL`: origin of this API (no `/uploads` suffix); file and upload URLs are built from it
+- `FILE_URL_SIGNING_SECRET`: HMAC key for the signed `/uploads/audio` URLs (`?exp=&sig=`) the BE gives to players and the Rhythm service; empty means `JWT_SECRET` is used
+- `FFMPEG_PATH`: optional path to ffmpeg, used to trim the unpitched head/tail of uploaded audio (default `ffmpeg` on PATH); if ffmpeg fails the original file is stored
+- `RABBITMQ_URL`: broker for the Rhythm evaluation queue
+- `RHYTHM_SERVICE_BASE_URL`, `RHYTHM_SERVICE_INTERNAL_API_KEY`: Rhythm service API and its shared internal key
+- `TEST_DATABASE_URL`: database used by `npm test` (integration tests truncate it)
+
 ### 7.3 Reading Environment Variables
 
 - All environment variables must be read and normalized in `src/config/EnvConfig.ts`
@@ -419,8 +437,7 @@ import 'dotenv/config';
 const envConfig = {
   port: Number(process.env.PORT) || 3000,
   appOrigin: process.env.APP_ORIGIN || '*',
-  databaseUrl: process.env.DATABASE_URL || '',
-  redisUrl: process.env.REDIS_URL || 'redis://localhost:6379'
+  databaseUrl: process.env.DATABASE_URL || ''
 };
 
 export default envConfig;
@@ -454,3 +471,14 @@ app.listen(EnvConfig.port);
 - Manual validation inside controllers when Zod schema is the established pattern
 - Ad hoc response JSON in controllers when `sendSuccessResponse(...)` or shared error middleware already exists
 - Creating a new backend pattern without first checking the existing module and wiring files
+
+## Audio storage và Rhythm Service
+
+- FILE_STORAGE_PROVIDER: chọn implementation storage; hiện hỗ trợ local, provider khác báo lỗi khi khởi động.
+- FILE_STORAGE_LOCAL_ROOT: thư mục lưu audio local, mặc định uploads; hỗ trợ đường dẫn tuyệt đối hoặc tương đối với working directory BE.
+- FILE_STORAGE_PUBLIC_BASE_URL: origin public BE để worker tải audio, không kèm /uploads.
+- RABBITMQ_URL: broker/vhost nhận queue rhythm.evaluate.v1.
+- RHYTHM_SERVICE_BASE_URL: địa chỉ API Rhythm nhìn từ BE.
+- RHYTHM_SERVICE_INTERNAL_API_KEY: khóa nội bộ chỉ sử dụng server-to-server.
+
+Các biến trên chỉ được đọc qua EnvConfig. Không thêm feature flag cho route test audio.
