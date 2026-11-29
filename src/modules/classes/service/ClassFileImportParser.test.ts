@@ -65,6 +65,66 @@ describe('ClassFileImportParser.parse', () => {
   });
 });
 
+describe('ClassFileImportParser.parse: biên số dòng và dòng trống', () => {
+  const buildRows = (count: number): string[][] => Array.from({ length: count }, (_, index) => row({ 3: `HE${index}` }));
+
+  it('biên: 1 dòng dữ liệu hợp lệ', () => {
+    assert.equal(ClassFileImportParser.parse(fileName, [header, ...buildRows(1)]).rows.length, 1);
+  });
+
+  it('biên: 199 và đúng MAX_DATA_ROWS (200) dòng hợp lệ', () => {
+    const max = ClassConstant.importFile.MAX_DATA_ROWS;
+    assert.equal(ClassFileImportParser.parse(fileName, [header, ...buildRows(max - 1)]).rows.length, max - 1);
+    assert.equal(ClassFileImportParser.parse(fileName, [header, ...buildRows(max)]).rows.length, max);
+  });
+
+  it('biên: MAX_DATA_ROWS + 1 và nhiều hơn bị từ chối', () => {
+    const max = ClassConstant.importFile.MAX_DATA_ROWS;
+    throwsMessage(() => ClassFileImportParser.parse(fileName, [header, ...buildRows(max + 1)]), messages.FILE_TOO_MANY_ROWS);
+    throwsMessage(() => ClassFileImportParser.parse(fileName, [header, ...buildRows(max + 50)]), messages.FILE_TOO_MANY_ROWS);
+  });
+
+  it('dòng trống không được tính vào giới hạn số dòng', () => {
+    const max = ClassConstant.importFile.MAX_DATA_ROWS;
+    const blank = ['', '', '', '', '', ''];
+    const matrix = [header, ...buildRows(max), blank, blank, blank];
+    assert.equal(ClassFileImportParser.parse(fileName, matrix).rows.length, max);
+  });
+
+  it('dòng trống nằm giữa dữ liệu được bỏ qua nhưng rowNumber giữ đúng vị trí trong file', () => {
+    const blank = ['', '', '', '', '', ''];
+    const parsed = ClassFileImportParser.parse(fileName, [header, row({ 3: 'HE1' }), blank, row({ 3: 'HE2' })]);
+    assert.deepEqual(parsed.rows.map((item) => [item.rowNumber, item.studentCode]), [[2, 'HE1'], [4, 'HE2']]);
+  });
+
+  it('file chỉ có dòng tiêu đề và các dòng trống bị từ chối vì không có dữ liệu', () => {
+    const blank = ['', '', '', '', '', ''];
+    throwsMessage(() => ClassFileImportParser.parse(fileName, [header, blank, blank]), messages.FILE_NO_DATA);
+    throwsMessage(() => ClassFileImportParser.parse(fileName, []), messages.FILE_NO_DATA);
+  });
+
+  it('dòng chỉ có khoảng trắng được coi là dòng trống', () => {
+    const parsed = ClassFileImportParser.parse(fileName, [header, row(), [' ', ' ', ' ', ' ', ' ', ' ']]);
+    assert.equal(parsed.rows.length, 1);
+  });
+
+  it('dòng thiếu cột (ngắn hơn tiêu đề) vẫn đọc được các ô còn lại', () => {
+    const short = ['Fall2026', 'DNH103', 'DNH103.E1.H2', 'HE1'];
+    const parsed = ClassFileImportParser.parse(fileName, [header, short]);
+    assert.deepEqual(parsed.rows[0], { rowNumber: 2, studentCode: 'HE1', fullName: '', email: '' });
+  });
+
+  it('dòng có dữ liệu sinh viên nhưng thiếu kì học bị từ chối kể cả ở dòng cuối', () => {
+    const matrix = [header, ...buildRows(3), row({ 0: '' })];
+    throwsMessage(() => ClassFileImportParser.parse(fileName, matrix), messages.FILE_IMPORT_TERM_MISSING(5));
+  });
+
+  it('semesterName ghép từ kì học và H1/H2 của tên lớp', () => {
+    const h1 = ClassFileImportParser.parse('Students_DNH103_DNH103.E1.H1.xlsx', [header, row({ 2: 'DNH103.E1.H1' })]);
+    assert.equal(h1.semesterName, 'Fall2026_H1');
+  });
+});
+
 describe('ClassFileImportParser.parseFileName', () => {
   it('parseFileName rejects a duplicated-download suffix', () => {
     throwsMessage(() => ClassFileImportParser.parseFileName('Students_DNH103_DNH103.E1.H2 (1).xlsx'), messages.FILE_IMPORT_NAME_INVALID);

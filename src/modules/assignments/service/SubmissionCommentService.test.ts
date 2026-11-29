@@ -66,8 +66,8 @@ describe('SubmissionCommentService (Giảng viên nhận xét bài nộp)', () =
 
     assert.equal(upsertMock.mock.callCount(), 1);
     assert.equal(notifyMock.mock.callCount(), 1);
-    assert.deepEqual(notifyMock.mock.calls[0].arguments[1], ['student-1']);
-    assert.equal(notifyMock.mock.calls[0].arguments[2].title, notifications.COMMENTED_TITLE);
+    assert.deepEqual(notifyMock.mock.calls[0]!.arguments[1]!, ['student-1']);
+    assert.equal(notifyMock.mock.calls[0]!.arguments[2]!.title, notifications.COMMENTED_TITLE);
     assert.equal(result.message, messages.COMMENT_SENT);
     assert.equal(result.comment.content, 'Bài chơi tốt, cần chú ý nhịp phách');
   });
@@ -157,7 +157,7 @@ describe('SubmissionCommentService (Giảng viên nhận xét bài nộp)', () =
       mock.method(NotificationService, 'notifyUsers', async () => {});
 
       const result = await SubmissionCommentService.saveComment('sub-1', 'lecturer-1', maxContent);
-      assert.equal(upsertMock.mock.calls[0].arguments[2].length, 2000);
+      assert.equal(upsertMock.mock.calls[0]!.arguments[2]!.length, 2000);
       assert.equal(result.comment.content.length, 2000);
     });
   });

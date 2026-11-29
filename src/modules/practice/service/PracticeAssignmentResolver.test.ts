@@ -92,3 +92,34 @@ test('Độc tấu: giữ luật cũ theo nhạc cụ lớp', () => {
 });
 
 test('bài không giới hạn không trở thành EXHAUSTED sau ba lượt', () => { const item = candidate('unlimited', {maxSubmissions: null, submissions: Array.from({length: 4}, () => ({status: 'COMPLETED' as const}))}); assert.equal(PracticeAssignmentResolver.resolve(sheet, enroll([item]), now)?.state, 'OPEN'); });
+
+test('Giá trị biên: deadline đúng bằng thời điểm hiện tại vẫn OPEN', () => {
+  const item = candidate('edge', { deadline: new Date(now.getTime()) });
+  assert.equal(PracticeAssignmentResolver.stateOf(item, 'ACTIVE', now).state, 'OPEN');
+});
+
+test('Giá trị biên: deadline trước thời điểm hiện tại 1ms thì ENDED', () => {
+  const item = candidate('edge', { deadline: new Date(now.getTime() - 1) });
+  assert.equal(PracticeAssignmentResolver.stateOf(item, 'ACTIVE', now).state, 'ENDED');
+});
+
+test('Giá trị biên: đã dùng max-1 lượt vẫn OPEN, đủ max lượt thì EXHAUSTED', () => {
+  const almost = candidate('almost', { maxSubmissions: 3, submissions: [{ status: 'COMPLETED' }, { status: 'COMPLETED' }] });
+  assert.deepEqual(PracticeAssignmentResolver.stateOf(almost, 'ACTIVE', now), { state: 'OPEN', usedSubmissions: 2 });
+
+  const full = candidate('full', { maxSubmissions: 3, submissions: [{ status: 'COMPLETED' }, { status: 'COMPLETED' }, { status: 'COMPLETED' }] });
+  assert.deepEqual(PracticeAssignmentResolver.stateOf(full, 'ACTIVE', now), { state: 'EXHAUSTED', usedSubmissions: 3 });
+});
+
+test('Giá trị biên: max = 1 và chưa nộp lần nào thì OPEN', () => {
+  const single = candidate('single', { maxSubmissions: 1, submissions: [] });
+  assert.deepEqual(PracticeAssignmentResolver.stateOf(single, 'ACTIVE', now), { state: 'OPEN', usedSubmissions: 0 });
+});
+
+test('Giá trị biên: bài REJECTED và FAILED không được tính vào lượt đã dùng', () => {
+  const item = candidate('rejected', {
+    maxSubmissions: 2,
+    submissions: [{ status: 'COMPLETED' }, { status: 'REJECTED' }, { status: 'FAILED' }]
+  });
+  assert.deepEqual(PracticeAssignmentResolver.stateOf(item, 'ACTIVE', now), { state: 'OPEN', usedSubmissions: 1 });
+});

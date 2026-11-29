@@ -365,5 +365,94 @@ describe('AssignmentQueryService (Assignment reads: lists & submissions)', () =>
       assert.equal(result.length, 1);
       assert.equal(result[0].name, 'Kim tiền');
     });
+
+    it('giá trị biên: classId thuộc giảng viên được kiểm tra quyền sở hữu trước khi lấy bản nhạc', async () => {
+      const ownedMock = mock.method(ClassAccessService, 'assertOwnedClass', async () => ({
+        id: 'c-9',
+        instrumentId: 'inst-erhu'
+      } as any));
+      mock.method(SubmissionRepository, 'findClassSheetMusic', async () => []);
+
+      await AssignmentQueryService.listClassSheetMusic({ classId: 'c-9' }, 'lecturer-1');
+      assert.deepEqual(ownedMock.mock.calls[0].arguments, ['c-9', 'lecturer-1']);
+    });
+  });
+
+  describe('Giá trị biên bổ sung (getStudentSubmissions, getOverview)', () => {
+    it('sinh viên là thành viên nhưng chưa nộp bài nào: submissions rỗng, không báo 404 và canComment = true', async () => {
+      mock.method(AssignmentAccessService, 'assertOwnedAssignment', async () => createMockAssignment());
+      mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
+      mock.method(SubmissionRepository, 'findStudentProfile', async () => ({ id: 's-1', username: 'SV Mới', studentCode: 'SE2' }));
+      mock.method(SubmissionRepository, 'findStudentSubmissions', async () => []);
+
+      const result = await AssignmentQueryService.getStudentSubmissions('asg-1', 's-1', 'lecturer-1');
+      assert.deepEqual(result.submissions, []);
+      assert.equal(result.student.fullName, 'SV Mới');
+      assert.equal(result.canComment, true);
+    });
+
+    it('sinh viên không thuộc lớp và chưa có bài nộp nào: báo lỗi 404 STUDENT_NOT_FOUND', async () => {
+      mock.method(AssignmentAccessService, 'assertOwnedAssignment', async () => createMockAssignment());
+      mock.method(MemberRepository, 'findActiveMembership', async () => null);
+      mock.method(SubmissionRepository, 'findStudentProfile', async () => ({ id: 's-x', username: 'SV Ngoài Lớp', studentCode: 'SE3' }));
+      mock.method(SubmissionRepository, 'findStudentSubmissions', async () => []);
+
+      await assert.rejects(
+        AssignmentQueryService.getStudentSubmissions('asg-1', 's-x', 'lecturer-1'),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404 && err.message === messages.STUDENT_NOT_FOUND
+      );
+    });
+
+    it('hồ sơ sinh viên bị null dù còn là thành viên: báo lỗi 404 STUDENT_NOT_FOUND', async () => {
+      mock.method(AssignmentAccessService, 'assertOwnedAssignment', async () => createMockAssignment());
+      mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
+      mock.method(SubmissionRepository, 'findStudentProfile', async () => null);
+      mock.method(SubmissionRepository, 'findStudentSubmissions', async () => [
+        { id: 'sub-1', status: 'COMPLETED', accuracy: 90, submittedAt: new Date(), comment: null }
+      ]);
+
+      await assert.rejects(
+        AssignmentQueryService.getStudentSubmissions('asg-1', 's-1', 'lecturer-1'),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404 && err.message === messages.STUDENT_NOT_FOUND
+      );
+    });
+
+    it('chưa cấu hình học kỳ nào: emptyReason = NO_SEMESTER_CONFIGURED và không truy vấn lớp', async () => {
+      mock.method(SystemConfigService, 'getSemesters', async () => []);
+      const classesMock = mock.method(AssignmentRepository, 'findClassesWithAssignments', async () => []);
+
+      const overview = await AssignmentQueryService.getOverview('lecturer-1', new Date('2026-10-15T10:00:00+07:00'));
+      assert.equal(overview.semester, null);
+      assert.equal(overview.emptyReason, 'NO_SEMESTER_CONFIGURED');
+      assert.deepEqual(overview.classes, []);
+      assert.equal(classesMock.mock.callCount(), 0);
+    });
+
+    it('đang trong học kỳ hiện tại nhưng không có lớp nào: emptyReason = NO_CLASSES_IN_SEMESTER', async () => {
+      mock.method(SystemConfigService, 'getSemesters', async () => mockSemesters);
+      mock.method(AssignmentRepository, 'findClassesWithAssignments', async () => []);
+      mock.method(SubmissionRepository, 'findActiveMembers', async () => []);
+      mock.method(SubmissionRepository, 'findCountedSubmitters', async () => []);
+      mock.method(SubmissionRepository, 'countPracticesByAssignment', async () => new Map());
+
+      const overview = await AssignmentQueryService.getOverview('lecturer-1', new Date('2026-10-15T10:00:00+07:00'));
+      assert.equal(overview.semester?.name, 'FA26');
+      assert.equal(overview.emptyReason, 'NO_CLASSES_IN_SEMESTER');
+      assert.deepEqual(overview.classes, []);
+    });
+
+    it('có lớp trong học kỳ hiện tại: emptyReason = null', async () => {
+      mock.method(SystemConfigService, 'getSemesters', async () => mockSemesters);
+      mock.method(AssignmentRepository, 'findClassesWithAssignments', async () => [
+        { id: 'c-1', name: 'TRN101.1', status: 'ACTIVE', assignments: [] }
+      ]);
+      mock.method(SubmissionRepository, 'findActiveMembers', async () => []);
+      mock.method(SubmissionRepository, 'findCountedSubmitters', async () => []);
+      mock.method(SubmissionRepository, 'countPracticesByAssignment', async () => new Map());
+
+      const overview = await AssignmentQueryService.getOverview('lecturer-1', new Date('2026-10-15T10:00:00+07:00'));
+      assert.equal(overview.emptyReason, null);
+      assert.equal(overview.classes.length, 1);
+    });
   });
 });

@@ -131,5 +131,65 @@ describe('AssignmentProgressCalculator', () => {
         assert.equal(AssignmentProgressCalculator.summarize(sub99, 100).status, 'SUBMITTED');
       });
     });
+
+    describe('Biên bổ sung (lastSubmittedAt, bestAccuracy)', () => {
+      it('lastSubmittedAt lấy bài tính được mới nhất, bỏ qua bài FAILED và REJECTED mới hơn', () => {
+        const submissions: Backend.SubmissionSnapshot[] = [
+          { status: 'COMPLETED', accuracy: 60, submittedAt: at('2026-10-10T01:00:00Z') },
+          { status: 'FAILED', accuracy: null, submittedAt: at('2026-10-13T01:00:00Z') },
+          { status: 'REJECTED', accuracy: null, submittedAt: at('2026-10-14T01:00:00Z') }
+        ];
+        const summary = AssignmentProgressCalculator.summarize(submissions, 70);
+        assert.deepEqual(summary.lastSubmittedAt, at('2026-10-10T01:00:00Z'));
+        assert.equal(summary.submissionCount, 1);
+      });
+
+      it('lastSubmittedAt là thời điểm mới nhất dù dữ liệu đầu vào không theo thứ tự', () => {
+        const submissions: Backend.SubmissionSnapshot[] = [
+          { status: 'COMPLETED', accuracy: 60, submittedAt: at('2026-10-12T01:00:00Z') },
+          { status: 'PROCESSING', accuracy: null, submittedAt: at('2026-10-10T01:00:00Z') },
+          { status: 'COMPLETED', accuracy: 50, submittedAt: at('2026-10-11T01:00:00Z') }
+        ];
+        const summary = AssignmentProgressCalculator.summarize(submissions, 70);
+        assert.deepEqual(summary.lastSubmittedAt, at('2026-10-12T01:00:00Z'));
+      });
+
+      it('nhiều bài COMPLETED: bestAccuracy là giá trị lớn nhất, không phụ thuộc thứ tự', () => {
+        const submissions: Backend.SubmissionSnapshot[] = [
+          { status: 'COMPLETED', accuracy: 40, submittedAt: at('2026-10-10T01:00:00Z') },
+          { status: 'COMPLETED', accuracy: 90, submittedAt: at('2026-10-11T01:00:00Z') },
+          { status: 'COMPLETED', accuracy: 75, submittedAt: at('2026-10-12T01:00:00Z') }
+        ];
+        const summary = AssignmentProgressCalculator.summarize(submissions, 95);
+        assert.equal(summary.bestAccuracy, 90);
+        assert.equal(summary.status, 'SUBMITTED');
+      });
+
+      it('một bài nộp duy nhất đạt đúng minAccuracy: PASSED với bestAccuracy và lastSubmittedAt của bài đó', () => {
+        const submittedAt = at('2026-10-10T01:00:00Z');
+        const summary = AssignmentProgressCalculator.summarize([{ status: 'COMPLETED', accuracy: 70, submittedAt }], 70);
+        assert.deepEqual(summary, { status: 'PASSED', submissionCount: 1, lastSubmittedAt: submittedAt, bestAccuracy: 70 });
+      });
+
+      it('bài PROCESSING có accuracy không được dùng làm bestAccuracy', () => {
+        const submissions: Backend.SubmissionSnapshot[] = [
+          { status: 'PROCESSING', accuracy: 95, submittedAt: at('2026-10-12T01:00:00Z') },
+          { status: 'COMPLETED', accuracy: 60, submittedAt: at('2026-10-10T01:00:00Z') }
+        ];
+        const summary = AssignmentProgressCalculator.summarize(submissions, 70);
+        assert.equal(summary.bestAccuracy, 60);
+        assert.equal(summary.status, 'SUBMITTED');
+        assert.equal(summary.submissionCount, 2);
+      });
+
+      it('chỉ có bài PROCESSING có accuracy: bestAccuracy = null', () => {
+        const summary = AssignmentProgressCalculator.summarize(
+          [{ status: 'PROCESSING', accuracy: 95, submittedAt: at('2026-10-10T01:00:00Z') }],
+          70
+        );
+        assert.equal(summary.bestAccuracy, null);
+        assert.equal(summary.status, 'SUBMITTED');
+      });
+    });
   });
 });

@@ -414,4 +414,79 @@ describe('AssignmentService', () => {
       assert.equal(detail.maxSubmissions, 2);
     });
   });
+
+  describe('listMine - biên bổ sung (minAccuracy riêng, nhiều lớp, q)', () => {
+    const boundaryNow = new Date();
+    const futureDeadline = new Date(boundaryNow.getTime() + 365 * 24 * 60 * 60 * 1000);
+
+    it('minAccuracy riêng của bài tập ghi đè mặc định: đúng bằng ngưỡng riêng là PASSED, dưới ngưỡng riêng là SUBMITTED', async () => {
+      mock.method(AssignmentRepository, 'findMemberships', async () => [{ classId: 'class-1', instrumentId: 'inst-1' }]);
+      mock.method(SystemConfigService, 'getNumber', async () => 70);
+      mock.method(AssignmentRepository, 'findPublishedForStudent', async () => [
+        createMockAssignmentRow({ id: 'exact', title: 'Bằng ngưỡng', minAccuracy: 85, deadline: futureDeadline, submissions: [{ status: 'COMPLETED', accuracy: 85 }] }),
+        createMockAssignmentRow({ id: 'below', title: 'Dưới ngưỡng', minAccuracy: 85, deadline: futureDeadline, submissions: [{ status: 'COMPLETED', accuracy: 84 }] })
+      ]);
+
+      const result = await AssignmentService.listMine('student-1', { sortBy: 'title', sortDir: 'asc' });
+      assert.equal(result.find((item) => item.id === 'exact')?.status, 'PASSED');
+      assert.equal(result.find((item) => item.id === 'exact')?.minAccuracy, 85);
+      assert.equal(result.find((item) => item.id === 'below')?.status, 'SUBMITTED');
+    });
+
+    it('không có minAccuracy riêng: dùng mặc định, đạt đúng 70 là PASSED, 69 là SUBMITTED', async () => {
+      mock.method(AssignmentRepository, 'findMemberships', async () => [{ classId: 'class-1', instrumentId: 'inst-1' }]);
+      mock.method(SystemConfigService, 'getNumber', async () => 70);
+      mock.method(AssignmentRepository, 'findPublishedForStudent', async () => [
+        createMockAssignmentRow({ id: 'ok', minAccuracy: null, deadline: futureDeadline, submissions: [{ status: 'COMPLETED', accuracy: 70 }] }),
+        createMockAssignmentRow({ id: 'low', minAccuracy: null, deadline: futureDeadline, submissions: [{ status: 'COMPLETED', accuracy: 69 }] })
+      ]);
+
+      const result = await AssignmentService.listMine('student-1', { sortBy: 'title', sortDir: 'asc' });
+      assert.equal(result.find((item) => item.id === 'ok')?.status, 'PASSED');
+      assert.equal(result.find((item) => item.id === 'low')?.status, 'SUBMITTED');
+    });
+
+    it('sinh viên ở nhiều lớp với classId: chỉ trả về bài của lớp được lọc', async () => {
+      mock.method(AssignmentRepository, 'findMemberships', async () => [
+        { classId: 'c-1', instrumentId: 'inst-1' },
+        { classId: 'c-2', instrumentId: 'inst-1' },
+        { classId: 'c-3', instrumentId: 'inst-1' }
+      ]);
+      mock.method(SystemConfigService, 'getNumber', async () => 70);
+      mock.method(AssignmentRepository, 'findPublishedForStudent', async () => [
+        createMockAssignmentRow({ id: 'x-1', classId: 'c-1', title: 'Bài lớp 1', deadline: futureDeadline }),
+        createMockAssignmentRow({ id: 'x-2', classId: 'c-2', title: 'Bài lớp 2 a', deadline: futureDeadline }),
+        createMockAssignmentRow({ id: 'x-3', classId: 'c-2', title: 'Bài lớp 2 b', deadline: futureDeadline }),
+        createMockAssignmentRow({ id: 'x-4', classId: 'c-3', title: 'Bài lớp 3', deadline: futureDeadline })
+      ]);
+
+      const result = await AssignmentService.listMine('student-1', { classId: 'c-2', sortBy: 'title', sortDir: 'asc' });
+      assert.deepEqual(result.map((item) => item.id), ['x-2', 'x-3']);
+      assert.ok(result.every((item) => item.classId === 'c-2'));
+    });
+
+    it('q rỗng trả về toàn bộ bài tập', async () => {
+      mock.method(AssignmentRepository, 'findMemberships', async () => [{ classId: 'class-1', instrumentId: 'inst-1' }]);
+      mock.method(SystemConfigService, 'getNumber', async () => 70);
+      mock.method(AssignmentRepository, 'findPublishedForStudent', async () => [
+        createMockAssignmentRow({ id: 'k-1', title: 'Bài một', deadline: futureDeadline }),
+        createMockAssignmentRow({ id: 'k-2', title: 'Bài hai', deadline: futureDeadline })
+      ]);
+
+      const result = await AssignmentService.listMine('student-1', { q: '', sortBy: 'title', sortDir: 'asc' });
+      assert.equal(result.length, 2);
+    });
+
+    it('q viết hoa vẫn khớp tiêu đề viết thường (case-insensitive)', async () => {
+      mock.method(AssignmentRepository, 'findMemberships', async () => [{ classId: 'class-1', instrumentId: 'inst-1' }]);
+      mock.method(SystemConfigService, 'getNumber', async () => 70);
+      mock.method(AssignmentRepository, 'findPublishedForStudent', async () => [
+        createMockAssignmentRow({ id: 'c-1', title: 'bài tập luyện ngón', deadline: futureDeadline }),
+        createMockAssignmentRow({ id: 'c-2', title: 'Hòa tấu Kim tiền', deadline: futureDeadline })
+      ]);
+
+      const result = await AssignmentService.listMine('student-1', { q: 'LUYỆN NGÓN', sortBy: 'title', sortDir: 'asc' });
+      assert.deepEqual(result.map((item) => item.id), ['c-1']);
+    });
+  });
 });

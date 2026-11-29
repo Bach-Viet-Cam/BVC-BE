@@ -72,3 +72,117 @@ describe('ClassDTO.toCopySourceDTO', () => {
     assert.deepEqual(dto.instrument, { id: 'i1', name: 'Đàn tranh' });
   });
 });
+
+describe('ClassDTO.toClassSummaryDTO', () => {
+  it('ánh xạ đầy đủ trường, ngày dạng yyyy-MM-dd, memberCount và isPrimaryLecturer', () => {
+    const dto = ClassDTO.toClassSummaryDTO(buildClass(), 'u1');
+    assert.deepEqual(dto, {
+      id: 'c1', name: 'TRD301', cohort: 'K20', status: 'ACTIVE', instrument: { id: 'i1', name: 'Đàn tranh' },
+      startDate: '2026-09-01', endDate: '2026-12-31', memberCount: 4, isPrimaryLecturer: true
+    });
+  });
+
+  it('isPrimaryLecturer = false cho giảng viên cùng dạy và cho người không liên quan', () => {
+    assert.equal(ClassDTO.toClassSummaryDTO(buildClass(), 'u2').isPrimaryLecturer, false);
+    assert.equal(ClassDTO.toClassSummaryDTO(buildClass(), '').isPrimaryLecturer, false);
+  });
+
+  it('biên: lớp chưa có thành viên cho memberCount = 0', () => {
+    assert.equal(ClassDTO.toClassSummaryDTO(buildClass({ _count: { members: 0 } }), 'u1').memberCount, 0);
+  });
+});
+
+describe('ClassDTO.toClassDetailDTO', () => {
+  const at = (iso: string) => new Date(iso);
+
+  it('hasStarted theo giờ Việt Nam: 23:59:59 ngày 31/08 chưa bắt đầu, 00:00:00 ngày 01/09 đã bắt đầu', () => {
+    assert.equal(ClassDTO.toClassDetailDTO(buildClass(), 'u1', at('2026-08-31T16:59:59.000Z')).hasStarted, false);
+    assert.equal(ClassDTO.toClassDetailDTO(buildClass(), 'u1', at('2026-08-31T17:00:00.000Z')).hasStarted, true);
+  });
+
+  it('hasStarted: trước nhiều ngày = false, sau nhiều ngày = true', () => {
+    assert.equal(ClassDTO.toClassDetailDTO(buildClass(), 'u1', at('2026-01-01T00:00:00.000Z')).hasStarted, false);
+    assert.equal(ClassDTO.toClassDetailDTO(buildClass(), 'u1', at('2027-01-01T00:00:00.000Z')).hasStarted, true);
+  });
+
+  it('isReadOnly và endedAt: lớp đang hoạt động là false / null, lớp kết thúc là true / ISO', () => {
+    const active = ClassDTO.toClassDetailDTO(buildClass(), 'u1');
+    assert.equal(active.isReadOnly, false);
+    assert.equal(active.endedAt, null);
+    const ended = ClassDTO.toClassDetailDTO(buildClass({ status: 'ENDED', endedAt: new Date('2026-10-10T05:00:00Z') }), 'u1');
+    assert.equal(ended.isReadOnly, true);
+    assert.equal(ended.endedAt, '2026-10-10T05:00:00.000Z');
+  });
+
+  it('description null được giữ nguyên; owner và coLecturers được ánh xạ', () => {
+    const dto = ClassDTO.toClassDetailDTO(buildClass({ description: null, coLecturers: [] }), 'u1');
+    assert.equal(dto.description, null);
+    assert.deepEqual(dto.owner, { id: 'u1', fullName: 'GV u1', email: 'u1@bvc.test' });
+    assert.deepEqual(dto.coLecturers, []);
+  });
+});
+
+describe('ClassDTO.toCopySourceDTO (biên)', () => {
+  it('biên: lớp không có bài tập trả mảng rỗng', () => {
+    assert.deepEqual(ClassDTO.toCopySourceDTO(buildClass(), [], 'u1').assignments, []);
+  });
+
+  it('biên: lớp không có giảng viên cùng dạy và người xem là chủ lớp trả mảng rỗng', () => {
+    assert.deepEqual(ClassDTO.toCopySourceDTO(buildClass({ coLecturers: [] }), [], 'u1').coLecturers, []);
+  });
+
+  it('ném lỗi khi bài tập không có phiên bản hiện tại', () => {
+    const broken = { ...buildAssignment('a1', 'SOLO'), currentVersion: null } as unknown as Backend.AssignmentRecord;
+    assert.throws(() => ClassDTO.toCopySourceDTO(buildClass(), [broken], 'u1'), /has no current version/);
+  });
+
+  it('maxSubmissions thiếu được chuẩn hóa thành null; giữ nguyên số khi có', () => {
+    const withLimit = { ...buildAssignment('a1', 'SOLO'), maxSubmissions: 3 } as unknown as Backend.AssignmentRecord;
+    const dto = ClassDTO.toCopySourceDTO(buildClass(), [buildAssignment('a2', 'OTHER'), withLimit], 'u1');
+    assert.deepEqual(dto.assignments.map((item) => item.maxSubmissions), [3, null]);
+  });
+});
+
+describe('ClassDTO.toMemberDTO', () => {
+  const member = (overrides: Partial<Backend.MemberRecord['user']> = {}): Backend.MemberRecord => ({
+    id: 'm1', joinedAt: new Date('2026-09-02T03:00:00Z'),
+    user: { id: 's1', username: 'Nguyễn Văn A', email: 'a@fpt.edu.vn', studentCode: 'SE1', status: 'ACTIVE', ...overrides }
+  });
+
+  it('ánh xạ đầy đủ và joinedAt dạng ISO', () => {
+    assert.deepEqual(ClassDTO.toMemberDTO(member()), {
+      studentId: 's1', fullName: 'Nguyễn Văn A', studentCode: 'SE1', email: 'a@fpt.edu.vn', accountStatus: 'ACTIVE', joinedAt: '2026-09-02T03:00:00.000Z'
+    });
+  });
+
+  it('biên: studentCode null và tài khoản PENDING được giữ nguyên', () => {
+    const dto = ClassDTO.toMemberDTO(member({ studentCode: null, status: 'PENDING' }));
+    assert.equal(dto.studentCode, null);
+    assert.equal(dto.accountStatus, 'PENDING');
+  });
+});
+
+describe('ClassDTO.toImportPreviewDTO', () => {
+  const row = (rowNumber: number, isValid: boolean): Backend.ValidatedStudentRow => ({
+    rowNumber, studentCode: `SE${rowNumber}`, fullName: 'A', email: `a${rowNumber}@b.c`, isValid, reason: isValid ? null : 'lỗi', reasonField: isValid ? null : 'email', existingUserId: 'x'
+  });
+  const log = { id: 'log1', fileName: 'ds.xlsx', status: 'PREVIEW' as Backend.ImportLogStatus };
+
+  it('đếm dòng hợp lệ / lỗi và không lộ existingUserId, reasonField', () => {
+    const dto = ClassDTO.toImportPreviewDTO(log, [row(2, true), row(3, false), row(4, true)]);
+    assert.deepEqual([dto.totalRows, dto.validRows, dto.errorRows], [3, 2, 1]);
+    assert.deepEqual(Object.keys(dto.rows[0]).sort(), ['email', 'fullName', 'isValid', 'reason', 'rowNumber', 'studentCode']);
+  });
+
+  it('biên: 0 dòng', () => {
+    const dto = ClassDTO.toImportPreviewDTO(log, []);
+    assert.deepEqual([dto.totalRows, dto.validRows, dto.errorRows, dto.rows.length], [0, 0, 0, 0]);
+  });
+
+  it('biên: toàn bộ dòng hợp lệ và toàn bộ dòng lỗi', () => {
+    const allValid = ClassDTO.toImportPreviewDTO(log, [row(2, true), row(3, true)]);
+    assert.deepEqual([allValid.validRows, allValid.errorRows], [2, 0]);
+    const allInvalid = ClassDTO.toImportPreviewDTO(log, [row(2, false), row(3, false)]);
+    assert.deepEqual([allInvalid.validRows, allInvalid.errorRows], [0, 2]);
+  });
+});

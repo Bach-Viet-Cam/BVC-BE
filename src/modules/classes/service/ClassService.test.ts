@@ -110,6 +110,49 @@ describe('ClassService', () => {
     });
   });
 
+  describe('listOwnClasses: biên phân trang và danh sách rỗng', () => {
+    const stub = (classes: Backend.ClassRecord[], total: number, activeCount = 0, cohorts: string[] = []) => {
+      const find = mock.method(ClassRepository, 'findClasses', async () => ({ classes, total }));
+      mock.method(ClassRepository, 'countActiveClasses', async () => activeCount);
+      mock.method(ClassRepository, 'findCohorts', async () => cohorts);
+      return find;
+    };
+
+    it('biên: giảng viên chưa có lớp nào trả về mảng rỗng, tổng 0, activeCount 0', async () => {
+      stub([], 0);
+      const result = await ClassService.listOwnClasses('lecturer-1', { status: 'ACTIVE', page: 1, limit: 20 });
+      assert.deepEqual(result.items, []);
+      assert.deepEqual(result.cohorts, []);
+      assert.equal(result.pagination.total, 0);
+      assert.equal(result.activeCount, 0);
+    });
+
+    it('biên: trang vượt quá tổng số trang trả về mảng rỗng nhưng giữ nguyên page, limit, total', async () => {
+      stub([], 25);
+      const result = await ClassService.listOwnClasses('lecturer-1', { status: 'ALL', page: 99, limit: 20 });
+      assert.deepEqual(result.items, []);
+      assert.deepEqual(result.pagination, { page: 99, limit: 20, total: 25 });
+    });
+
+    it('biên: limit = 1 và limit = 200 được chuyển nguyên cho repository', async () => {
+      for (const limit of [1, ClassConstant.limits.PAGE_SIZE_MAX]) {
+        mock.restoreAll();
+        mock.method(AuditLogger, 'record', async () => {});
+        const find = stub([createMockClass()], 1);
+        const result = await ClassService.listOwnClasses('lecturer-1', { status: 'ACTIVE', page: 1, limit });
+        assert.equal((find.mock.calls[0].arguments[1] as Backend.ClassListQuery).limit, limit);
+        assert.equal(result.pagination.limit, limit);
+      }
+    });
+
+    it('activeCount độc lập với bộ lọc status (lọc ENDED vẫn trả số lớp đang hoạt động)', async () => {
+      stub([createMockClass({ status: 'ENDED' })], 1, 4, ['FA26']);
+      const result = await ClassService.listOwnClasses('lecturer-1', { status: 'ENDED', page: 1, limit: 20 });
+      assert.equal(result.items[0].status, 'ENDED');
+      assert.equal(result.activeCount, 4);
+    });
+  });
+
   describe('getClassDetail (Owner rule & Ended classes read-only view)', () => {
     it('trả về chi tiết lớp học khi giảng viên phụ trách lớp', async () => {
       const classRecord = createMockClass();

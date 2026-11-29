@@ -4,8 +4,10 @@ import PrismaClientProvider from '../../../config/PrismaClient.ts';
 import AuditLogger from '../../../lib/AuditLogger.ts';
 import AppError from '../../../utils/AppError.ts';
 import ClassAccessService from '../../classes/service/ClassAccessService.ts';
+import ClassRepository from '../../classes/repository/ClassRepository.ts';
 import MemberRepository from '../../classes/repository/MemberRepository.ts';
 import NotificationService from '../../platform/service/NotificationService.ts';
+import SystemConfigService from '../../platform/service/SystemConfigService.ts';
 import AssignmentConstant from '../constant/AssignmentConstant.ts';
 import AssignmentRepository from '../repository/AssignmentRepository.ts';
 import AssignmentAccessService from './AssignmentAccessService.ts';
@@ -132,7 +134,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
 
       assert.equal(createAssignmentMock.mock.callCount(), 1);
       assert.equal(createVersionMock.mock.callCount(), 1);
-      assert.equal(createVersionMock.mock.calls[0].arguments[1], 1); // version 1
+      assert.equal(createVersionMock.mock.calls[0]!.arguments[1], 1); // version 1
       assert.equal(notifyMock.mock.callCount(), 0); // không gửi thông báo khi lưu nháp
       assert.equal(result.id, 'new-asg-id');
       assert.equal(result.status, 'DRAFT');
@@ -153,8 +155,8 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
       const result = await AssignmentService.createAssignment('lecturer-1', { ...validInput, publish: true });
 
       assert.equal(notifyMock.mock.callCount(), 1);
-      assert.deepEqual(notifyMock.mock.calls[0].arguments[1], ['student-1', 'student-2']);
-      assert.equal(notifyMock.mock.calls[0].arguments[2].title, notifications.PUBLISHED_TITLE);
+      assert.deepEqual(notifyMock.mock.calls[0]!.arguments[1], ['student-1', 'student-2']);
+      assert.equal(notifyMock.mock.calls[0]!.arguments[2]!.title, notifications.PUBLISHED_TITLE);
       assert.equal(result.status, 'PUBLISHED');
     });
 
@@ -222,7 +224,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
 
         const noSheetRecord = createMockAssignmentRecord({
           id: 'asg-no-sheet',
-          currentVersion: { ...createMockAssignmentRecord().currentVersion!, sheetMusicId: null, sheetMusic: null }
+          currentVersion: { ...createMockAssignmentRecord().currentVersion!, sheetMusic: null }
         });
         mock.method(AssignmentRepository, 'findById', async () => noSheetRecord);
 
@@ -299,7 +301,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
         title: currentRecord.currentVersion!.title,
         description: currentRecord.currentVersion!.description,
         kind: currentRecord.currentVersion!.kind,
-        sheetMusicId: currentRecord.currentVersion!.sheetMusicId,
+        sheetMusicId: currentRecord.currentVersion!.sheetMusic?.id ?? null,
         requiredBpm: currentRecord.currentVersion!.requiredBpm,
         maxSubmissions: currentRecord.maxSubmissions
       };
@@ -336,9 +338,9 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
       const result = await AssignmentService.updateAssignment('asg-1', 'lecturer-1', updateInput);
 
       assert.equal(createVersionMock.mock.callCount(), 1);
-      assert.equal(createVersionMock.mock.calls[0].arguments[1], 2); // version 2 = 1 + 1
+      assert.equal(createVersionMock.mock.calls[0]!.arguments[1], 2); // version 2 = 1 + 1
       assert.equal(notifyMock.mock.callCount(), 1);
-      assert.equal(notifyMock.mock.calls[0].arguments[2].title, notifications.UPDATED_TITLE);
+      assert.equal(notifyMock.mock.calls[0]!.arguments[2]!.title, notifications.UPDATED_TITLE);
       assert.equal(result.version, 2);
     });
 
@@ -392,7 +394,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
       await assert.doesNotReject(
         AssignmentService.updateAssignment('asg-1', 'lecturer-1', { ...updateInput, kind: 'SOLO' })
       );
-      assert.equal(existsKindMock.mock.calls[0].arguments[2], 'asg-1');
+      assert.equal(existsKindMock.mock.calls[0]!.arguments[2], 'asg-1');
     });
   });
 
@@ -410,7 +412,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
       const result = await AssignmentService.publishAssignment('asg-1', 'lecturer-1');
 
       assert.equal(notifyMock.mock.callCount(), 1);
-      assert.equal(notifyMock.mock.calls[0].arguments[2].title, notifications.PUBLISHED_TITLE);
+      assert.equal(notifyMock.mock.calls[0]!.arguments[2]!.title, notifications.PUBLISHED_TITLE);
       assert.equal(result.status, 'PUBLISHED');
     });
 
@@ -466,7 +468,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
       const result = await AssignmentService.reopenAssignment('asg-1', 'lecturer-1');
 
       assert.equal(notifyMock.mock.callCount(), 1);
-      assert.equal(notifyMock.mock.calls[0].arguments[2].title, notifications.REOPENED_TITLE);
+      assert.equal(notifyMock.mock.calls[0]!.arguments[2]!.title, notifications.REOPENED_TITLE);
       assert.equal(result.status, 'PUBLISHED');
       assert.equal(result.closedAt, null);
     });
@@ -490,7 +492,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
 
       await AssignmentService.deleteAssignment('asg-1', 'lecturer-1');
       assert.equal(updateMock.mock.callCount(), 1);
-      assert.ok(updateMock.mock.calls[0].arguments[1].deletedAt);
+      assert.ok(updateMock.mock.calls[0]!.arguments[1]!.deletedAt);
     });
 
     it('báo lỗi 404 khi bài tập đã bị xóa mềm trước đó', async () => {
@@ -512,7 +514,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
         title: record.currentVersion!.title,
         description: record.currentVersion!.description,
         kind: record.currentVersion!.kind,
-        sheetMusicId: record.currentVersion!.sheetMusicId,
+        sheetMusicId: record.currentVersion!.sheetMusic?.id ?? null,
         requiredBpm: record.currentVersion!.requiredBpm,
         maxSubmissions: record.maxSubmissions
       };
@@ -525,7 +527,7 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
         title: record.currentVersion!.title,
         description: record.currentVersion!.description,
         kind: record.currentVersion!.kind,
-        sheetMusicId: record.currentVersion!.sheetMusicId,
+        sheetMusicId: record.currentVersion!.sheetMusic?.id ?? null,
         requiredBpm: record.currentVersion!.requiredBpm,
         maxSubmissions: record.maxSubmissions
       };
@@ -553,7 +555,310 @@ describe('AssignmentService (UC-13 Assignment Management)', () => {
 
       await AssignmentService.notifyMembers('lecturer-1', 'class-1', 'TRN101.1', 'Bài 1', 'asg-1', 'Tiêu đề', fakeTx);
       assert.equal(notifyMock.mock.callCount(), 1);
-      assert.deepEqual(notifyMock.mock.calls[0].arguments[1], []);
+      assert.deepEqual(notifyMock.mock.calls[0]!.arguments[1], []);
+    });
+  });
+
+  describe('createAssignment - hạn nộp (deadline)', () => {
+    it('truyền deadline bằng endDate của lớp học vào repository', async () => {
+      const input: Backend.CreateAssignmentInput = {
+        classId: 'class-1',
+        title: 'Bài tập deadline',
+        description: null,
+        kind: 'OTHER',
+        sheetMusicId: null,
+        requiredBpm: null,
+        maxSubmissions: null,
+        publish: false
+      } as unknown as Backend.CreateAssignmentInput;
+      mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClassRecord);
+      mock.method(AssignmentRepository, 'existsKindInClass', async () => false);
+      const createAssignmentMock = mock.method(AssignmentRepository, 'createAssignment', async () => ({ id: 'asg-deadline' }));
+      mock.method(AssignmentRepository, 'createVersionAndMakeCurrent', async () => {});
+      mock.method(AssignmentRepository, 'findById', async () => createMockAssignmentRecord({ id: 'asg-deadline' }));
+
+      await AssignmentService.createAssignment('lecturer-1', input);
+
+      assert.equal(createAssignmentMock.mock.callCount(), 1);
+      assert.deepEqual(createAssignmentMock.mock.calls[0]!.arguments[0]!.deadline, mockClassRecord.endDate);
+    });
+  });
+
+  describe('createManyInTransaction (Sao chép bài tập khi copy lớp)', () => {
+    const copyItems: Backend.CopyAssignmentInput[] = [
+      { title: 'Bài A', description: 'Mô tả A', kind: 'OTHER', sheetMusicId: null, requiredBpm: 60, maxSubmissions: 2, status: 'PUBLISHED' },
+      { title: 'Bài B', description: null, kind: 'BONUS', sheetMusicId: null, requiredBpm: null, maxSubmissions: null, status: 'DRAFT' },
+      { title: 'Bài C', description: null, kind: 'OTHER', sheetMusicId: null, requiredBpm: null, maxSubmissions: null, status: 'PUBLISHED' }
+    ] as unknown as Backend.CopyAssignmentInput[];
+    const copyDeadline = new Date('2026-12-31T00:00:00.000Z');
+    const copyNow = new Date('2026-11-21T03:00:00.000Z');
+
+    function mockCopyRepository() {
+      let counter = 0;
+      const createAssignmentMock = mock.method(AssignmentRepository, 'createAssignment', async () => ({ id: `copy-${++counter}` }));
+      const createVersionMock = mock.method(AssignmentRepository, 'createVersionAndMakeCurrent', async () => {});
+      const auditMock = mock.method(AssignmentService, 'audit', async () => {});
+      const notifyMembersMock = mock.method(AssignmentService, 'notifyMembers', async () => {});
+      const notifyUsersMock = mock.method(NotificationService, 'notifyUsers', async () => {});
+      return { createAssignmentMock, createVersionMock, auditMock, notifyMembersMock, notifyUsersMock };
+    }
+
+    it('danh sách rỗng: trả về mảng rỗng và KHÔNG gọi repository, audit hay thông báo', async () => {
+      const mocks = mockCopyRepository();
+
+      const ids = await AssignmentService.createManyInTransaction('class-2', 'lecturer-1', [], copyDeadline, 'class-1', fakeTx, copyNow);
+
+      assert.deepEqual(ids, []);
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 0);
+      assert.equal(mocks.createVersionMock.mock.callCount(), 0);
+      assert.equal(mocks.auditMock.mock.callCount(), 0);
+    });
+
+    it('bài PUBLISHED nhận publishedAt = now, bài DRAFT nhận publishedAt = null', async () => {
+      const mocks = mockCopyRepository();
+
+      await AssignmentService.createManyInTransaction('class-2', 'lecturer-1', copyItems, copyDeadline, 'class-1', fakeTx, copyNow);
+
+      const calls = mocks.createAssignmentMock.mock.calls.map((call) => call.arguments[0]);
+      assert.equal(calls[0]!.status, 'PUBLISHED');
+      assert.deepEqual(calls[0]!.publishedAt, copyNow);
+      assert.equal(calls[1]!.status, 'DRAFT');
+      assert.equal(calls[1]!.publishedAt, null);
+      assert.equal(calls[2]!.status, 'PUBLISHED');
+      assert.deepEqual(calls[2]!.publishedAt, copyNow);
+      // Mọi bài đều dùng deadline của lớp đích
+      for (const call of calls) assert.deepEqual(call!.deadline, copyDeadline);
+    });
+
+    it('trả về danh sách id theo đúng thứ tự của đầu vào', async () => {
+      mockCopyRepository();
+
+      const ids = await AssignmentService.createManyInTransaction('class-2', 'lecturer-1', copyItems, copyDeadline, 'class-1', fakeTx, copyNow);
+
+      assert.deepEqual(ids, ['copy-1', 'copy-2', 'copy-3']);
+    });
+
+    it('audit payload chứa copiedFromClassId = sourceClassId và status của từng bài', async () => {
+      const mocks = mockCopyRepository();
+
+      await AssignmentService.createManyInTransaction('class-2', 'lecturer-1', copyItems, copyDeadline, 'class-1', fakeTx, copyNow);
+
+      assert.equal(mocks.auditMock.mock.callCount(), 3);
+      const payloads = mocks.auditMock.mock.calls.map((call) => call.arguments[4] as Record<string, unknown>);
+      assert.equal(payloads[0].copiedFromClassId, 'class-1');
+      assert.equal(payloads[0].status, 'PUBLISHED');
+      assert.equal(payloads[1].status, 'DRAFT');
+      assert.equal(mocks.auditMock.mock.calls[0]!.arguments[1], AssignmentConstant.auditActions.CREATE);
+    });
+
+    it('không gửi thông báo nào (không gọi notifyMembers và NotificationService.notifyUsers)', async () => {
+      const mocks = mockCopyRepository();
+
+      await AssignmentService.createManyInTransaction('class-2', 'lecturer-1', copyItems, copyDeadline, 'class-1', fakeTx, copyNow);
+
+      assert.equal(mocks.notifyMembersMock.mock.callCount(), 0);
+      assert.equal(mocks.notifyUsersMock.mock.callCount(), 0);
+    });
+  });
+
+  describe('assignToClasses (Gán bài tập cho lớp học)', () => {
+    const assignNow = new Date('2026-11-21T03:00:00.000Z');
+    const currentSemesters: Backend.Semester[] = [{ name: 'FA26', startDate: '2026-09-01', endDate: '2026-12-31' }];
+
+    // Môi trường hợp lệ: bài nguồn 'asg-1' của lớp class-1 (học kỳ FA26); các id khác là bài vừa tạo.
+    function mockAssignEnvironment(
+      classes: Record<string, Backend.ClassRecord>,
+      options: { source?: Backend.AssignmentRecord; semesters?: Backend.Semester[]; sheetSelectable?: boolean; failForClassId?: string } = {}
+    ) {
+      const source = options.source ?? createMockAssignmentRecord({ maxSubmissions: 3 });
+      mock.method(AssignmentRepository, 'findById', async (id: string) =>
+        id === 'asg-1' ? source : createMockAssignmentRecord({ id, status: 'PUBLISHED', publishedAt: assignNow })
+      );
+      mock.method(ClassRepository, 'findClassById', async (id: string) => classes[id] ?? null);
+      mock.method(SystemConfigService, 'getSemesters', async () => options.semesters ?? currentSemesters);
+      mock.method(AssignmentRepository, 'findClassAssignmentKeys', async () => []);
+      mock.method(AssignmentRepository, 'isSheetMusicSelectable', async () => options.sheetSelectable ?? true);
+      let counter = 0;
+      const createAssignmentMock = mock.method(AssignmentRepository, 'createAssignment', async (data: { classId: string }) => {
+        if (data.classId === options.failForClassId) throw new Error('DB lỗi giả lập');
+        return { id: `created-${++counter}` };
+      });
+      const createVersionMock = mock.method(AssignmentRepository, 'createVersionAndMakeCurrent', async () => {});
+      const notifyMock = mock.method(AssignmentService, 'notifyMembers', async () => {});
+      const auditMock = mock.method(AssignmentService, 'audit', async () => {});
+      return { createAssignmentMock, createVersionMock, notifyMock, auditMock };
+    }
+
+    it('không tìm thấy bài nguồn (null) thì báo lỗi 404 ASSIGNMENT_NOT_FOUND', async () => {
+      mock.method(AssignmentRepository, 'findById', async () => null);
+
+      await assert.rejects(
+        AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-missing'], classIds: ['class-1'] }, assignNow),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404 && err.message === messages.ASSIGNMENT_NOT_FOUND
+      );
+    });
+
+    it('bài nguồn đã bị xóa mềm (deletedAt) thì báo lỗi 404', async () => {
+      mock.method(AssignmentRepository, 'findById', async () => createMockAssignmentRecord({ deletedAt: new Date() }));
+
+      await assert.rejects(
+        AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404
+      );
+    });
+
+    it('bài nguồn chưa có currentVersion thì báo lỗi 404', async () => {
+      mock.method(AssignmentRepository, 'findById', async () => createMockAssignmentRecord({ currentVersion: null }));
+
+      await assert.rejects(
+        AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404
+      );
+    });
+
+    it('bài nguồn của giảng viên khác (không phải giảng viên lớp) thì báo lỗi 404', async () => {
+      mock.method(AssignmentRepository, 'findById', async () => createMockAssignmentRecord());
+
+      await assert.rejects(
+        AssignmentService.assignToClasses('other-lecturer', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404
+      );
+    });
+
+    it('lớp không tồn tại hoặc thuộc giảng viên khác: được ghi vào skipped với lý do NOT_CLASS_LECTURER, không báo lỗi', async () => {
+      const foreignClass = { ...mockClassRecord, id: 'class-foreign', ownerId: 'other-lecturer' };
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord, 'class-foreign': foreignClass });
+
+      const result = await AssignmentService.assignToClasses(
+        'lecturer-1',
+        { assignmentIds: ['asg-1'], classIds: ['class-1', 'class-unknown', 'class-foreign'] },
+        assignNow
+      );
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 1);
+      assert.equal(result.created.length, 1);
+      assert.deepEqual(
+        result.skipped.map((item) => [item.classId, item.reason]),
+        [
+          ['class-unknown', 'NOT_CLASS_LECTURER'],
+          ['class-foreign', 'NOT_CLASS_LECTURER']
+        ]
+      );
+    });
+
+    it('cặp hợp lệ: tạo bài PUBLISHED với publishedAt = now và deadline = endDate của lớp', async () => {
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord });
+
+      await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 1);
+      const data = mocks.createAssignmentMock.mock.calls[0]!.arguments[0] as { classId: string; status: Backend.AssignmentStatus; publishedAt: Date | null; deadline: Date };
+      assert.equal(data.classId, 'class-1');
+      assert.equal(data.status, 'PUBLISHED');
+      assert.deepEqual(data.publishedAt, assignNow);
+      assert.deepEqual(data.deadline, mockClassRecord.endDate);
+    });
+
+    it('cặp hợp lệ: tạo version 1, ghi audit ASSIGN với payload { sourceId } và gửi thông báo PUBLISHED_TITLE', async () => {
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord });
+
+      await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createVersionMock.mock.callCount(), 1);
+      assert.equal(mocks.createVersionMock.mock.calls[0]!.arguments[1], 1);
+
+      assert.equal(mocks.auditMock.mock.callCount(), 1);
+      assert.equal(mocks.auditMock.mock.calls[0]!.arguments[1], AssignmentConstant.auditActions.ASSIGN);
+      assert.deepEqual(mocks.auditMock.mock.calls[0]!.arguments[4], { sourceId: 'asg-1' });
+
+      assert.equal(mocks.notifyMock.mock.callCount(), 1);
+      assert.equal(mocks.notifyMock.mock.calls[0]!.arguments[5], notifications.PUBLISHED_TITLE);
+    });
+
+    it('maxSubmissions được sao chép từ bài nguồn (ví dụ 5 lượt nộp)', async () => {
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord }, { source: createMockAssignmentRecord({ maxSubmissions: 5 }) });
+
+      await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createVersionMock.mock.calls[0]!.arguments[2]!.maxSubmissions, 5);
+    });
+
+    it('maxSubmissions của bài nguồn là undefined thì bản sao có maxSubmissions = null', async () => {
+      const mocks = mockAssignEnvironment(
+        { 'class-1': mockClassRecord },
+        { source: createMockAssignmentRecord({ maxSubmissions: undefined }) }
+      );
+
+      await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createVersionMock.mock.calls[0]!.arguments[2]!.maxSubmissions, null);
+    });
+
+    it('không có học kỳ hiện tại: mọi cặp bị skipped với NOT_CURRENT_SEMESTER và không tạo bài nào', async () => {
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord }, { semesters: [] });
+
+      const result = await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 0);
+      assert.equal(result.created.length, 0);
+      assert.deepEqual(result.skipped, [{ assignmentId: 'asg-1', classId: 'class-1', reason: 'NOT_CURRENT_SEMESTER' }]);
+    });
+
+    it('học kỳ cấu hình nhưng không bao trùm ngày hiện tại: vẫn skipped NOT_CURRENT_SEMESTER', async () => {
+      const mocks = mockAssignEnvironment(
+        { 'class-1': mockClassRecord },
+        { semesters: [{ name: 'FA25', startDate: '2025-09-01', endDate: '2025-12-31' }] }
+      );
+
+      const result = await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 0);
+      assert.equal(result.skipped[0].reason, 'NOT_CURRENT_SEMESTER');
+    });
+
+    it('nhạc phổ không khả dụng cho nhạc cụ của lớp đích: skipped với SHEET_UNAVAILABLE, không tạo bài', async () => {
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord }, { sheetSelectable: false });
+
+      const result = await AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1'] }, assignNow);
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 0);
+      assert.deepEqual(result.skipped, [{ assignmentId: 'asg-1', classId: 'class-1', reason: 'SHEET_UNAVAILABLE' }]);
+    });
+
+    it('lỗi ở cặp thứ 2 được ném lại, nhưng cặp thứ 1 đã được tạo trước đó (mỗi cặp một transaction)', async () => {
+      const secondClass = { ...mockClassRecord, id: 'class-2', name: 'TRN101.2' };
+      const mocks = mockAssignEnvironment({ 'class-1': mockClassRecord, 'class-2': secondClass }, { failForClassId: 'class-2' });
+
+      await assert.rejects(
+        AssignmentService.assignToClasses('lecturer-1', { assignmentIds: ['asg-1'], classIds: ['class-1', 'class-2'] }, assignNow),
+        (err: unknown) => err instanceof Error && err.message === 'DB lỗi giả lập'
+      );
+
+      assert.equal(mocks.createAssignmentMock.mock.callCount(), 2);
+      assert.equal(mocks.createAssignmentMock.mock.calls[0]!.arguments[0]!.classId, 'class-1');
+      assert.equal(mocks.createVersionMock.mock.callCount(), 1);
+    });
+
+    it('kết quả hỗn hợp: trả về created (bài đã tạo) và skipped (cặp bị bỏ qua) cùng lúc', async () => {
+      const endedClass = { ...mockClassRecord, id: 'class-ended', status: 'ENDED' as const };
+      const foreignClass = { ...mockClassRecord, id: 'class-foreign', ownerId: 'other-lecturer' };
+      mockAssignEnvironment({ 'class-1': mockClassRecord, 'class-ended': endedClass, 'class-foreign': foreignClass });
+
+      const result = await AssignmentService.assignToClasses(
+        'lecturer-1',
+        { assignmentIds: ['asg-1'], classIds: ['class-1', 'class-ended', 'class-foreign'] },
+        assignNow
+      );
+
+      assert.equal(result.created.length, 1);
+      assert.equal(result.created[0].id, 'created-1');
+      assert.deepEqual(
+        result.skipped.map((item) => [item.classId, item.reason]),
+        [
+          ['class-ended', 'CLASS_NOT_ACTIVE'],
+          ['class-foreign', 'NOT_CLASS_LECTURER']
+        ]
+      );
     });
   });
 });

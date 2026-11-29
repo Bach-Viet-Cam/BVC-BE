@@ -140,7 +140,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
       mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
       mock.method(RoadmapRepository, 'findMaxVersion', async () => 1); // Hiện tại là v1
 
-      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'new-v2-id' }));
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async (_input: Record<string, any>) => ({ id: 'new-v2-id' }));
       const backfillMock = mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
 
       const newRecord = createMockRoadmapRecord({ id: 'new-v2-id', version: 2 });
@@ -149,7 +149,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
       const result = await RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), 1);
 
       assert.equal(createRoadmapMock.mock.callCount(), 1);
-      assert.equal(createRoadmapMock.mock.calls[0].arguments[0].version, 2); // 1 + 1 = 2
+      assert.equal(createRoadmapMock.mock.calls[0]!.arguments[0].version, 2); // 1 + 1 = 2
       assert.equal(backfillMock.mock.callCount(), 1);
       assert.equal(result.version, 2);
     });
@@ -236,7 +236,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
     } as any;
 
     it('giảng viên phụ trách xem lộ trình lớp học: tính đúng trạng thái PAST, CURRENT, UPCOMING cho 6 tuần', async () => {
-      const viewer: Backend.UserDTO = { userId: 'lecturer-1', role: AuthConstant.roles.TEACHER, email: 't@fpt.edu.vn', fullName: 'Giảng viên' };
+      const viewer: Backend.UserDTO = { userId: 'lecturer-1', role: AuthConstant.roles.TEACHER, email: 't@fpt.edu.vn', username: 'lecturer1' };
       mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClass);
       mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
 
@@ -261,7 +261,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
     });
 
     it('sinh viên xem lộ trình lớp mình đang học (read-only view - TC-M03-049)', async () => {
-      const studentViewer: Backend.UserDTO = { userId: 'student-1', role: AuthConstant.roles.STUDENT, email: 's@fpt.edu.vn', fullName: 'Sinh viên' };
+      const studentViewer: Backend.UserDTO = { userId: 'student-1', role: AuthConstant.roles.STUDENT, email: 's@fpt.edu.vn', username: 'student1' };
       mock.method(ClassRepository, 'findClassById', async () => mockClass);
       mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
       mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
@@ -272,7 +272,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
     });
 
     it('sinh viên không thuộc lớp hoặc giảng viên không phụ trách: bị từ chối 404', async () => {
-      const strangerStudent: Backend.UserDTO = { userId: 'stranger-s', role: AuthConstant.roles.STUDENT, email: 'stranger@fpt.edu.vn', fullName: 'Người ngoài' };
+      const strangerStudent: Backend.UserDTO = { userId: 'stranger-s', role: AuthConstant.roles.STUDENT, email: 'stranger@fpt.edu.vn', username: 'stranger1' };
       mock.method(ClassRepository, 'findClassById', async () => mockClass);
       mock.method(MemberRepository, 'findActiveMembership', async () => null);
 
@@ -283,7 +283,7 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
     });
 
     it('giá trị biên: lớp học chưa gắn lộ trình (roadmapId = null)', async () => {
-      const viewer: Backend.UserDTO = { userId: 'lecturer-1', role: AuthConstant.roles.TEACHER, email: 't@fpt.edu.vn', fullName: 'Giảng viên' };
+      const viewer: Backend.UserDTO = { userId: 'lecturer-1', role: AuthConstant.roles.TEACHER, email: 't@fpt.edu.vn', username: 'lecturer1' };
       mock.method(ClassAccessService, 'assertOwnedClass', async () => ({ ...mockClass, roadmapId: null }));
 
       const result = await RoadmapService.getClassRoadmap('class-1', viewer, fixedNow);
@@ -300,6 +300,339 @@ describe('RoadmapService (UC-11 Learning Roadmap)', () => {
       assert.equal(RoadmapService.isUniqueViolation({ code: 'P2003' }), false);
       assert.equal(RoadmapService.isUniqueViolation(null), false);
       assert.equal(RoadmapService.isUniqueViolation(undefined), false);
+    });
+  });
+
+  describe('saveVersion (chi tiết phiên bản & lost-update guard)', () => {
+    const publishedPiece = { id: 'p-1', title: 'Luyện ngón 1', instrumentIds: ['inst-tranh'], kind: 'FINGER_EXERCISE', isAvailable: true };
+
+    it('lần lưu đầu tiên (latestVersion = 0, baseVersion = null) tạo phiên bản 1', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async (_input: Record<string, any>) => ({ id: 'new-v1-id' }));
+      mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord({ id: 'new-v1-id', version: 1 }));
+
+      const result = await RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), null);
+
+      assert.equal(createRoadmapMock.mock.calls[0]!.arguments[0].version, 1);
+      assert.equal(result.version, 1);
+    });
+
+    it('baseVersion trùng latestVersion (3 = 3) thì tạo phiên bản 4', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 3);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async (_input: Record<string, any>) => ({ id: 'new-v4-id' }));
+      mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord({ id: 'new-v4-id', version: 4 }));
+
+      await RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), 3);
+
+      assert.equal(createRoadmapMock.mock.calls[0]!.arguments[0].version, 4);
+    });
+
+    it('baseVersion = null nhưng latestVersion = 1: ném 409 và không ghi dữ liệu nào', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 1);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'x' }));
+      const backfillMock = mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+
+      await assert.rejects(
+        RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), null),
+        (err: unknown) => err instanceof AppError && err.statusCode === 409 && err.message === messages.VERSION_CONFLICT
+      );
+      assert.equal(createRoadmapMock.mock.callCount(), 0);
+      assert.equal(backfillMock.mock.callCount(), 0);
+    });
+
+    it('baseVersion = 1 nhưng latestVersion = 2: ném 409 và không ghi dữ liệu nào', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 2);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'x' }));
+
+      await assert.rejects(
+        RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), 1),
+        (err: unknown) => err instanceof AppError && err.statusCode === 409
+      );
+      assert.equal(createRoadmapMock.mock.callCount(), 0);
+    });
+
+    it('baseVersion = 2 nhưng chưa có phiên bản nào (latestVersion = 0): ném 409', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'x' }));
+
+      await assert.rejects(
+        RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), 2),
+        (err: unknown) => err instanceof AppError && err.statusCode === 409 && err.message === messages.VERSION_CONFLICT
+      );
+      assert.equal(createRoadmapMock.mock.callCount(), 0);
+    });
+
+    it('nhạc cụ không tồn tại hoặc không hoạt động: ném 404 INSTRUMENT_NOT_FOUND và không lưu gì', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => null);
+      const findMaxMock = mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'x' }));
+      const backfillMock = mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+
+      await assert.rejects(
+        RoadmapService.saveVersion('non-existent-inst', 'admin-1', createValidWeekInputs(), null),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404 && err.message === messages.INSTRUMENT_NOT_FOUND
+      );
+      assert.equal(findMaxMock.mock.callCount(), 0);
+      assert.equal(createRoadmapMock.mock.callCount(), 0);
+      assert.equal(backfillMock.mock.callCount(), 0);
+    });
+
+    it('các tuần gửi lên không theo thứ tự: được sắp xếp theo weekNumber và cắt khoảng trắng trước khi tạo', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async (_input: Record<string, any>) => ({ id: 'new-id' }));
+      mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord({ id: 'new-id', version: 1 }));
+
+      const shuffledWeeks = createValidWeekInputs().reverse();
+      shuffledWeeks[0].title = '   Tiêu đề tuần 6   ';
+      shuffledWeeks[0].content = '\n Nội dung tuần 6 \t';
+
+      await RoadmapService.saveVersion('inst-tranh', 'admin-1', shuffledWeeks, null);
+
+      const savedWeeks: Backend.RoadmapWeekInput[] = createRoadmapMock.mock.calls[0]!.arguments[0].weeks;
+      assert.deepEqual(
+        savedWeeks.map((week) => week.weekNumber),
+        [1, 2, 3, 4, 5, 6]
+      );
+      assert.equal(savedWeeks[5].title, 'Tiêu đề tuần 6');
+      assert.equal(savedWeeks[5].content, 'Nội dung tuần 6');
+    });
+
+    it('bài luyện ngón trùng lặp giữa các tuần được loại bỏ trước khi tra cứu findPiecesByIds', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      const findPiecesMock = mock.method(RoadmapRepository, 'findPiecesByIds', async () => [publishedPiece]);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'new-id' }));
+      mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord({ id: 'new-id', version: 1 }));
+
+      const weeks = createValidWeekInputs();
+      weeks[0].exerciseIds = ['p-1'];
+      weeks[1].exerciseIds = ['p-1'];
+      weeks[2].exerciseIds = ['p-1'];
+
+      await RoadmapService.saveVersion('inst-tranh', 'admin-1', weeks, null);
+
+      assert.equal(findPiecesMock.mock.callCount(), 1);
+      assert.deepEqual(findPiecesMock.mock.calls[0]!.arguments[0], ['p-1']);
+    });
+
+    it('dữ liệu không hợp lệ: ném 400 kèm fieldErrors và không mở transaction hay tạo phiên bản', async () => {
+      let transactionCalls = 0;
+      (PrismaClientProvider.instance as any).$transaction = async () => {
+        transactionCalls += 1;
+        throw new Error('transaction must not start');
+      };
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      const createRoadmapMock = mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'x' }));
+
+      const badWeeks = createValidWeekInputs();
+      badWeeks[0].title = '';
+
+      await assert.rejects(
+        RoadmapService.saveVersion('inst-tranh', 'admin-1', badWeeks, null),
+        (err: unknown) =>
+          err instanceof AppError &&
+          err.statusCode === 400 &&
+          err.message === messages.INVALID_DATA &&
+          Boolean(err.fieldErrors?.some((e) => e.field === 'weeks.1.title'))
+      );
+      assert.equal(transactionCalls, 0);
+      assert.equal(createRoadmapMock.mock.callCount(), 0);
+    });
+
+    it('sau khi tạo phiên bản, gọi backfillActiveClasses với id của phiên bản vừa tạo', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      mock.method(RoadmapRepository, 'createRoadmapVersion', async () => ({ id: 'created-id' }));
+      const backfillMock = mock.method(RoadmapRepository, 'backfillActiveClasses', async () => {});
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord({ id: 'created-id', version: 1 }));
+
+      await RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), null);
+
+      assert.equal(backfillMock.mock.callCount(), 1);
+      assert.equal(backfillMock.mock.calls[0]!.arguments[0], 'inst-tranh');
+      assert.equal(backfillMock.mock.calls[0]!.arguments[1], 'created-id');
+    });
+
+    it('lỗi không phải P2002 được ném lại nguyên vẹn (không chuyển thành 409)', async () => {
+      const dbError = new Error('connection lost');
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      mock.method(RoadmapRepository, 'findPiecesByIds', async () => []);
+      mock.method(RoadmapRepository, 'findMaxVersion', async () => 0);
+      mock.method(RoadmapRepository, 'createRoadmapVersion', async () => {
+        throw dbError;
+      });
+
+      await assert.rejects(
+        RoadmapService.saveVersion('inst-tranh', 'admin-1', createValidWeekInputs(), null),
+        (err: unknown) => err === dbError
+      );
+    });
+  });
+
+  describe('getEditableRoadmap & listFingerExercises (truyền tham số và nhạc cụ không tồn tại)', () => {
+    it('listFingerExercises truyền nguyên từ khóa q xuống repository', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => mockInstrument);
+      const findExercisesMock = mock.method(RoadmapRepository, 'findFingerExercises', async () => []);
+
+      await RoadmapService.listFingerExercises('inst-tranh', 'Lưu thủy');
+
+      assert.equal(findExercisesMock.mock.callCount(), 1);
+      assert.equal(findExercisesMock.mock.calls[0]!.arguments[0], 'inst-tranh');
+      assert.equal(findExercisesMock.mock.calls[0]!.arguments[1], 'Lưu thủy');
+    });
+
+    it('listFingerExercises với nhạc cụ không tồn tại: ném 404 và không truy vấn bài luyện ngón', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => null);
+      const findExercisesMock = mock.method(RoadmapRepository, 'findFingerExercises', async () => []);
+
+      await assert.rejects(
+        RoadmapService.listFingerExercises('non-existent-inst', 'abc'),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404 && err.message === messages.INSTRUMENT_NOT_FOUND
+      );
+      assert.equal(findExercisesMock.mock.callCount(), 0);
+    });
+
+    it('getEditableRoadmap với nhạc cụ không tồn tại: ném 404 và không tải lộ trình', async () => {
+      mock.method(RoadmapRepository, 'findActiveInstrument', async () => null);
+      const findLatestMock = mock.method(RoadmapRepository, 'findLatestRoadmap', async () => null);
+
+      await assert.rejects(
+        RoadmapService.getEditableRoadmap('non-existent-inst'),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404
+      );
+      assert.equal(findLatestMock.mock.callCount(), 0);
+    });
+  });
+
+  describe('getClassRoadmap (trạng thái tuần theo ngày bắt đầu lớp - múi giờ Việt Nam)', () => {
+    const classStart = new Date('2026-09-01T00:00:00.000Z'); // Ngày bắt đầu lớp: 01/09/2026
+    const mockClass = {
+      id: 'class-1',
+      name: 'TRN101.1',
+      status: 'ACTIVE',
+      startDate: classStart,
+      roadmapId: 'roadmap-v1',
+      ownerId: 'lecturer-1',
+      coLecturers: []
+    } as any;
+    const lecturer: Backend.UserDTO = { userId: 'lecturer-1', role: AuthConstant.roles.TEACHER, email: 't@fpt.edu.vn', username: 'lecturer1' };
+    const student: Backend.UserDTO = { userId: 'student-1', role: AuthConstant.roles.STUDENT, email: 's@fpt.edu.vn', username: 'student1' };
+
+    // 10:00 giờ Việt Nam của ngày yyyy-MM-dd đã cho
+    const vietnamNoon = (isoDate: string): Date => new Date(`${isoDate}T10:00:00+07:00`);
+
+    async function loadStatuses(today: string): Promise<string[]> {
+      mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClass);
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
+      const result = await RoadmapService.getClassRoadmap('class-1', lecturer, vietnamNoon(today));
+      assert.ok(result.roadmap);
+      return result.roadmap.weeks.map((week) => week.status);
+    }
+
+    it('hôm nay đúng bằng ngày bắt đầu lớp: tuần 1 CURRENT, các tuần còn lại UPCOMING', async () => {
+      const statuses = await loadStatuses('2026-09-01');
+      assert.equal(statuses[0], 'CURRENT');
+      assert.deepEqual(statuses.slice(1), ['UPCOMING', 'UPCOMING', 'UPCOMING', 'UPCOMING', 'UPCOMING']);
+    });
+
+    it('hôm nay là ngày trước khi lớp bắt đầu: tất cả 6 tuần UPCOMING', async () => {
+      const statuses = await loadStatuses('2026-08-31');
+      assert.deepEqual(statuses, Array(6).fill('UPCOMING'));
+    });
+
+    it('ngày cuối của tuần 1 (start + 6): tuần 1 vẫn CURRENT', async () => {
+      const statuses = await loadStatuses('2026-09-07');
+      assert.equal(statuses[0], 'CURRENT');
+      assert.equal(statuses[1], 'UPCOMING');
+    });
+
+    it('ngày đầu của tuần 2 (start + 7): tuần 1 PAST, tuần 2 CURRENT', async () => {
+      const statuses = await loadStatuses('2026-09-08');
+      assert.equal(statuses[0], 'PAST');
+      assert.equal(statuses[1], 'CURRENT');
+      assert.equal(statuses[2], 'UPCOMING');
+    });
+
+    it('ngày cuối của tuần 6 (start + 41): tuần 6 CURRENT, các tuần trước đều PAST', async () => {
+      const statuses = await loadStatuses('2026-10-12');
+      assert.deepEqual(statuses.slice(0, 5), ['PAST', 'PAST', 'PAST', 'PAST', 'PAST']);
+      assert.equal(statuses[5], 'CURRENT');
+    });
+
+    it('sau khi kết thúc tuần 6 (start + 42): tất cả 6 tuần PAST', async () => {
+      const statuses = await loadStatuses('2026-10-13');
+      assert.deepEqual(statuses, Array(6).fill('PAST'));
+    });
+
+    it('thời điểm 17:00 UTC (00:00 ngày 01/09 giờ Việt Nam) vẫn tính là ngày 01/09', async () => {
+      mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClass);
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
+
+      const result = await RoadmapService.getClassRoadmap('class-1', lecturer, new Date('2026-08-31T17:00:00Z'));
+      assert.ok(result.roadmap);
+      assert.equal(result.roadmap.weeks[0].status, 'CURRENT');
+    });
+
+    it('giảng viên: kiểm tra quyền qua ClassAccessService.assertOwnedClass, không tra cứu thành viên', async () => {
+      const assertOwnedMock = mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClass);
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
+      const membershipMock = mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
+
+      await RoadmapService.getClassRoadmap('class-1', lecturer, vietnamNoon('2026-09-01'));
+
+      assert.equal(assertOwnedMock.mock.callCount(), 1);
+      assert.equal(assertOwnedMock.mock.calls[0]!.arguments[0], 'class-1');
+      assert.equal(assertOwnedMock.mock.calls[0]!.arguments[1], 'lecturer-1');
+      assert.equal(membershipMock.mock.callCount(), 0);
+    });
+
+    it('lớp có roadmapId nhưng lộ trình không còn tồn tại: trả về { roadmap: null }', async () => {
+      mock.method(ClassAccessService, 'assertOwnedClass', async () => mockClass);
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => null);
+
+      const result = await RoadmapService.getClassRoadmap('class-1', lecturer, vietnamNoon('2026-09-01'));
+      assert.deepEqual(result, { roadmap: null });
+    });
+
+    it('sinh viên có membership đang hoạt động: tra cứu membership đúng classId và userId', async () => {
+      mock.method(ClassRepository, 'findClassById', async () => mockClass);
+      const membershipMock = mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
+      mock.method(RoadmapRepository, 'findRoadmapById', async () => createMockRoadmapRecord());
+
+      await RoadmapService.getClassRoadmap('class-1', student, vietnamNoon('2026-09-01'));
+
+      assert.equal(membershipMock.mock.callCount(), 1);
+      assert.equal(membershipMock.mock.calls[0]!.arguments[0], 'class-1');
+      assert.equal(membershipMock.mock.calls[0]!.arguments[1], 'student-1');
+    });
+
+    it('sinh viên: lớp không tồn tại thì ném 404 và không tra cứu membership', async () => {
+      mock.method(ClassRepository, 'findClassById', async () => null);
+      const membershipMock = mock.method(MemberRepository, 'findActiveMembership', async () => ({ id: 'mem-1' }));
+
+      await assert.rejects(
+        RoadmapService.getClassRoadmap('missing-class', student, vietnamNoon('2026-09-01')),
+        (err: unknown) => err instanceof AppError && err.statusCode === 404
+      );
+      assert.equal(membershipMock.mock.callCount(), 0);
     });
   });
 });

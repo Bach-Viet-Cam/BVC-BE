@@ -241,5 +241,218 @@ describe('RoadmapValidator (Validation kiểm tra dữ liệu lộ trình 6 tu�
       assert.equal(normalized[2].title, 'Tuần 3');
       assert.equal(normalized[2].content, 'Nội dung 3');
     });
+
+    it('không thay đổi mảng tuần đầu vào và giữ nguyên thứ tự bài luyện ngón', () => {
+      const inputWeeks: Backend.RoadmapWeekInput[] = [
+        { weekNumber: 2, title: ' Tuần 2 ', content: ' Nội dung 2 ', exerciseIds: ['p-3', 'p-1', 'p-2'] },
+        { weekNumber: 1, title: ' Tuần 1 ', content: ' Nội dung 1 ', exerciseIds: [] }
+      ];
+      const snapshot = structuredClone(inputWeeks);
+
+      const normalized = RoadmapValidator.normalizeWeeks(inputWeeks);
+
+      assert.deepEqual(inputWeeks, snapshot);
+      assert.equal(inputWeeks[0].weekNumber, 2);
+      assert.equal(inputWeeks[0].title, ' Tuần 2 ');
+      assert.deepEqual(normalized[1].exerciseIds, ['p-3', 'p-1', 'p-2']);
+    });
+  });
+
+  describe('validateWeeks (Kiểm tra toàn bộ lộ trình trước khi lưu)', () => {
+    const emptyPieces = new Map<string, Backend.PieceSnapshot>();
+
+    it('số tuần không đủ 6: trả về đúng một lỗi weeks và không chạy kiểm tra văn bản hay bài tập', () => {
+      const weeks = createValidWeeks().slice(0, 5);
+      weeks[0].title = ''; // sẽ báo lỗi nếu kiểm tra văn bản được chạy
+      weeks[1].exerciseIds = ['p-missing']; // sẽ báo lỗi nếu kiểm tra bài tập được chạy
+      assert.deepEqual(RoadmapValidator.validateWeeks(weeks, emptyPieces, 'inst-tranh'), [
+        { field: 'weeks', message: messages.WRONG_WEEK_COUNT }
+      ]);
+    });
+
+    it('mảng tuần rỗng: trả về đúng một lỗi weeks', () => {
+      assert.deepEqual(RoadmapValidator.validateWeeks([], emptyPieces, 'inst-tranh'), [
+        { field: 'weeks', message: messages.WRONG_WEEK_COUNT }
+      ]);
+    });
+
+    it('đủ 6 tuần hợp lệ: trả về mảng lỗi rỗng', () => {
+      assert.deepEqual(RoadmapValidator.validateWeeks(createValidWeeks(), emptyPieces, 'inst-tranh'), []);
+    });
+
+    it('gom lỗi từ nhiều tuần với đúng đường dẫn field và mã lỗi', () => {
+      const weeks = createValidWeeks();
+      weeks[1].title = ''; // tuần 2 thiếu tiêu đề
+      weeks[4].content = 'a'.repeat(1001); // tuần 5 nội dung quá dài
+      weeks[5].exerciseIds = ['p-missing']; // tuần 6 bài tập không khả dụng
+      const errors = RoadmapValidator.validateWeeks(weeks, emptyPieces, 'inst-tranh');
+      assert.deepEqual(
+        errors.map((error) => ({ field: error.field, code: error.code })),
+        [
+          { field: 'weeks.2.title', code: 'MSG-35' },
+          { field: 'weeks.5.content', code: 'MSG-37' },
+          { field: 'weeks.6.exerciseIds', code: 'MSG-48' }
+        ]
+      );
+    });
+  });
+
+  describe('hasAllWeeks với số tuần không nguyên hoặc âm', () => {
+    it('số tuần 1.5 (không phải số nguyên): trả về false', () => {
+      const weeks = createValidWeeks();
+      weeks[0].weekNumber = 1.5;
+      assert.equal(RoadmapValidator.hasAllWeeks(weeks), false);
+    });
+
+    it('số tuần âm (-1): trả về false', () => {
+      const weeks = createValidWeeks();
+      weeks[0].weekNumber = -1;
+      assert.equal(RoadmapValidator.hasAllWeeks(weeks), false);
+    });
+
+    it('số tuần 7 thay cho tuần 6 (1..5 và 7): trả về false', () => {
+      const weeks = createValidWeeks();
+      weeks[5].weekNumber = 7;
+      assert.equal(RoadmapValidator.hasAllWeeks(weeks), false);
+    });
+  });
+
+  describe('validateText với độ dài và khoảng trắng', () => {
+    it('tiêu đề 1 ký tự là hợp lệ', () => {
+      const week: Backend.RoadmapWeekInput = { weekNumber: 1, title: 'a', content: 'Nội dung', exerciseIds: [] };
+      assert.deepEqual(RoadmapValidator.validateText(week), []);
+    });
+
+    it('tiêu đề 100 ký tự có khoảng trắng bao quanh: validateText đọc độ dài thô (104) nên báo MSG-37', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 1,
+        title: `  ${'a'.repeat(100)}  `,
+        content: 'Nội dung',
+        exerciseIds: []
+      };
+      const errors = RoadmapValidator.validateText(week);
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].code, 'MSG-37');
+    });
+
+    it('sau khi normalizeWeeks cắt khoảng trắng, tiêu đề 100 ký tự được coi là hợp lệ', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 1,
+        title: `  ${'a'.repeat(100)}  `,
+        content: 'Nội dung',
+        exerciseIds: []
+      };
+      const [normalized] = RoadmapValidator.normalizeWeeks([week]);
+      assert.deepEqual(RoadmapValidator.validateText(normalized), []);
+    });
+
+    it('cùng một tuần có tiêu đề 101 và nội dung 1001 ký tự: báo đủ hai lỗi MSG-37', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 4,
+        title: 'a'.repeat(101),
+        content: 'a'.repeat(1001),
+        exerciseIds: []
+      };
+      const errors = RoadmapValidator.validateText(week);
+      assert.deepEqual(
+        errors.map((error) => ({ field: error.field, code: error.code })),
+        [
+          { field: 'weeks.4.title', code: 'MSG-37' },
+          { field: 'weeks.4.content', code: 'MSG-37' }
+        ]
+      );
+    });
+
+    it('cùng một tuần có tiêu đề 100 và nội dung 1000 ký tự: không có lỗi', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 4,
+        title: 'a'.repeat(100),
+        content: 'a'.repeat(1000),
+        exerciseIds: []
+      };
+      assert.deepEqual(RoadmapValidator.validateText(week), []);
+    });
+  });
+
+  describe('validateExercises ưu tiên lỗi và giới hạn số bài', () => {
+    const validPiece = createMockPiece({ id: 'p-1', instrumentIds: ['inst-tranh'], isAvailable: true });
+    const piecesMap = new Map([['p-1', validPiece]]);
+
+    it('51 bài trùng nhau: chỉ trả về lỗi TOO_MANY_EXERCISES, không trả về lỗi trùng', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 1,
+        title: 'T1',
+        content: 'C1',
+        exerciseIds: Array.from({ length: 51 }, () => 'p-1')
+      };
+      const errors = RoadmapValidator.validateExercises(week, piecesMap, 'inst-tranh');
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].message, messages.TOO_MANY_EXERCISES);
+    });
+
+    it('bài bị trùng và có bài không khả dụng: chỉ trả về lỗi DUPLICATE_EXERCISE', () => {
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 1,
+        title: 'T1',
+        content: 'C1',
+        exerciseIds: ['p-1', 'p-1', 'p-missing']
+      };
+      const errors = RoadmapValidator.validateExercises(week, piecesMap, 'inst-tranh');
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].message, messages.DUPLICATE_EXERCISE);
+      assert.equal(errors[0].code, undefined);
+    });
+
+    it('tuần không có bài tập nào: hợp lệ', () => {
+      const week: Backend.RoadmapWeekInput = { weekNumber: 1, title: 'T1', content: 'C1', exerciseIds: [] };
+      assert.deepEqual(RoadmapValidator.validateExercises(week, piecesMap, 'inst-tranh'), []);
+    });
+
+    it('tuần có đúng 1 bài tập hợp lệ: hợp lệ', () => {
+      const week: Backend.RoadmapWeekInput = { weekNumber: 1, title: 'T1', content: 'C1', exerciseIds: ['p-1'] };
+      assert.deepEqual(RoadmapValidator.validateExercises(week, piecesMap, 'inst-tranh'), []);
+    });
+
+    it('49 bài luyện ngón trong một tuần: hợp lệ', () => {
+      const pieces = Array.from({ length: 49 }, (_, i) => createMockPiece({ id: `p-${i}`, instrumentIds: ['inst-tranh'] }));
+      const map = new Map(pieces.map((piece) => [piece.id, piece]));
+      const week: Backend.RoadmapWeekInput = {
+        weekNumber: 1,
+        title: 'T1',
+        content: 'C1',
+        exerciseIds: pieces.map((piece) => piece.id)
+      };
+      assert.deepEqual(RoadmapValidator.validateExercises(week, map, 'inst-tranh'), []);
+    });
+  });
+
+  describe('isSelectable (Kiểm tra bài luyện ngón có được chọn hay không)', () => {
+    it('bài không tồn tại (undefined): không được chọn', () => {
+      assert.equal(RoadmapValidator.isSelectable(undefined, 'inst-tranh'), false);
+    });
+
+    it('bài không phải loại FINGER_EXERCISE (ví dụ SONG): không được chọn', () => {
+      const song = createMockPiece({ kind: 'SONG' });
+      assert.equal(RoadmapValidator.isSelectable(song, 'inst-tranh'), false);
+    });
+
+    it('bài không thuộc nhạc cụ đang chọn: không được chọn', () => {
+      const piece = createMockPiece({ instrumentIds: ['inst-nhi'] });
+      assert.equal(RoadmapValidator.isSelectable(piece, 'inst-tranh'), false);
+    });
+
+    it('bài đang bị ẩn (isAvailable = false): không được chọn', () => {
+      const piece = createMockPiece({ isAvailable: false });
+      assert.equal(RoadmapValidator.isSelectable(piece, 'inst-tranh'), false);
+    });
+
+    it('bài đúng loại, đúng nhạc cụ và đang hoạt động: được chọn', () => {
+      assert.equal(RoadmapValidator.isSelectable(createMockPiece(), 'inst-tranh'), true);
+    });
+
+    it('bài thuộc nhiều nhạc cụ trong đó có nhạc cụ đang chọn: được chọn', () => {
+      const piece = createMockPiece({ instrumentIds: ['inst-nhi', 'inst-tranh'] });
+      assert.equal(RoadmapValidator.isSelectable(piece, 'inst-tranh'), true);
+    });
   });
 });
