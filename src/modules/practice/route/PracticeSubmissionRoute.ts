@@ -9,6 +9,7 @@ import PracticeSettingsController from '../controller/PracticeSettingsController
 import PracticeSubmissionController from '../controller/PracticeSubmissionController.ts';
 import { requireCallbackSecret } from '../middleware/CallbackSecretMiddleware.ts';
 import PracticeSubmissionRepository from '../repository/PracticeSubmissionRepository.ts';
+import ExpectedNotesService from '../service/ExpectedNotesService.ts';
 import PracticeContextService from '../service/PracticeContextService.ts';
 import PracticeFileService from '../service/PracticeFileService.ts';
 import PracticeResultService from '../service/PracticeResultService.ts';
@@ -31,7 +32,7 @@ export default class PracticeSubmissionRoute {
     );
     const results = new PracticeResultController(new PracticeResultService());
     const compare = new SubmissionCompareController(new SubmissionCompareService());
-    const settings = new PracticeSettingsController(new PracticeSettingsService(repository));
+    const settings = new PracticeSettingsController(new PracticeSettingsService(repository), new ExpectedNotesService(repository));
     const dashboard = new StudentDashboardController(new StudentDashboardService(repository));
     const student = requireRoles(AuthConstant.roles.STUDENT);
     const validation = new PracticeValidation();
@@ -43,6 +44,8 @@ export default class PracticeSubmissionRoute {
     // Record screen: tempo to practise at (assignment BPM or the default) and the instrument's string tunings
     router.get('/practice/target-bpm', validateRequest(validation.contextSchema), auth, student, wrap(settings.getTargetBpm));
     router.get('/practice/sheets/:sheetMusicId/tunes', validateRequest(validation.sheetParamsSchema), auth, student, wrap(settings.getTunes));
+    // Solo and ensemble record screens: reference notes for the live note check
+    router.get('/practice/sheets/:sheetMusicId/expected-notes', validateRequest(validation.sheetParamsSchema), auth, student, wrap(settings.getExpectedNotes));
     // Student home: today's activity and progress
     router.get('/practice/dashboard', validateRequest(validation.emptySchema), auth, student, wrap(dashboard.get));
     router.post('/practice/submissions', validateRequest(validation.createSchema), auth, wrap(controller.create));

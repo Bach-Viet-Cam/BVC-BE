@@ -427,6 +427,32 @@ declare namespace Practice {
     timeMap: [number, number][];
   }
 
+  // One note of the reference recording, in seconds on the reference audio's timeline
+  interface ExpectedNoteDTO {
+    midi: number;
+    start: number;
+    dur: number;
+  }
+
+  interface ExpectedNotesSheet {
+    analysisStatus: string;
+    analysisJobId: string | null;
+    piece: { bpm: number };
+  }
+
+  interface ExpectedNotesDTO {
+    // Tempo the reference was recorded at (piece BPM), so a slower or faster practice can rescale the times
+    referenceBpm: number;
+    notes: ExpectedNoteDTO[];
+  }
+
+  // Rhythm template analysis file (schemaVersion 1): the reference recording's f0 per frame
+  interface TemplatePitch {
+    sampleRate: number;
+    hopLength: number;
+    f0Hz: (number | null)[];
+  }
+
   // Rhythm evaluation analysis file (schemaVersion 1)
   interface AnalysisFile {
     sampleRate: number;
