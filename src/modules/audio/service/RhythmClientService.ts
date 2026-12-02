@@ -30,10 +30,19 @@ export default class RhythmClientService {
   // Pitch data behind a completed evaluation (teacher/student f0 + alignment); null when Rhythm has none for it.
   // The body is returned unparsed: the caller narrows it, since only the chart depends on its shape.
   async getAnalysis(evaluationId: string): Promise<unknown | null> {
+    return this.readJson(`/api/v1/evaluations/${encodeURIComponent(evaluationId)}/analysis`);
+  }
+
+  // A reference recording's template analysis file (f0 per frame); null when Rhythm has none for it. Unparsed, as above.
+  async getTemplateArtifact(analysisId: string): Promise<unknown | null> {
+    return this.readJson(`/api/v1/template-analyses/${encodeURIComponent(analysisId)}/artifact`);
+  }
+
+  private async readJson(path: string): Promise<unknown | null> {
     if (!this.apiKey) throw new AppError('Chưa cấu hình kết nối dịch vụ phân tích.', 503);
     let response: Response;
     try {
-      response = await this.request(`${this.baseUrl}/api/v1/evaluations/${encodeURIComponent(evaluationId)}/analysis`, {
+      response = await this.request(`${this.baseUrl}${path}`, {
         headers: { Authorization: `Bearer ${this.apiKey}` },
         signal: AbortSignal.timeout(AudioConstant.requestTimeoutMs), redirect: 'error'
       });

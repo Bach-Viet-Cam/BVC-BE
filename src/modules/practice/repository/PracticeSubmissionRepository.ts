@@ -26,6 +26,15 @@ export default class PracticeSubmissionRepository {
     });
   }
 
+  // MAIN sheet whose reference analysis feeds the live note check. Not limited to PUBLIC sheets: ensemble
+  // practice plays every MAIN part of the piece, whatever its visibility (EnsembleRepository.findTracks)
+  async findExpectedNotesSheet(sheetMusicId: string): Promise<Practice.ExpectedNotesSheet | null> {
+    return this.client.sheetMusic.findFirst({
+      where: { id: sheetMusicId, kind: 'MAIN', moderation: 'NORMAL', piece: { deletedAt: null } },
+      select: { analysisStatus: true, analysisJobId: true, piece: { select: { bpm: true } } }
+    });
+  }
+
   // String tunings of an instrument in display order (pitch breaks ties)
   async findInstrumentTunes(instrumentId: string): Promise<Practice.InstrumentTuneRow[]> {
     return this.client.instrumentTune.findMany({
