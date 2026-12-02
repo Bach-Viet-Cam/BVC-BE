@@ -48,6 +48,9 @@ export default class PracticeConstant {
   // Tempo score loses this many points per percent of tempo deviation
   static readonly tempoScorePenaltyPerPercent = 2;
   static readonly pitchChart = Object.freeze({ MAX_POINTS: 600, TIME_MAP_POINTS: 100, MIN_VOICED_RATIO: 0.5 });
+  // Live note check: notes read from the reference f0. A median over a few frames removes pitch blips, notes shorter
+  // than MIN_NOTE_SEC are dropped, and same-pitch runs split by a gap under MERGE_GAP_SEC become one note
+  static readonly expectedNotes = Object.freeze({ MEDIAN_FRAMES: 5, MIN_NOTE_SEC: 0.08, MERGE_GAP_SEC: 0.06, CACHE_SIZE: 50 });
   // UC-04: two error segments match when they overlap by this share of the shorter one; segments closer than the gap are merged
   static readonly compare = Object.freeze({ MIN_OVERLAP_RATIO: 0.5, MIN_SEGMENT_SEC: 0.1, MERGE_GAP_SEC: 0.1 });
   // Rhythm returns this text when Gemini is unavailable (app/feedback/gemini_feedback.py FALLBACK_FEEDBACK)
@@ -90,6 +93,7 @@ export default class PracticeConstant {
     SEGMENT_FAILED: 'Phân tích đoạn luyện tập thất bại. Kết quả cũ vẫn được giữ nguyên.',
     SEGMENT_NOT_FOUND: 'Không tìm thấy lượt luyện đoạn.',
     PITCH_UNAVAILABLE: 'Chưa có dữ liệu cao độ để hiển thị biểu đồ so sánh.', // MSG-26
+    EXPECTED_NOTES_UNAVAILABLE: 'Bản nhạc chưa có dữ liệu nốt mẫu để kiểm tra nốt.',
     COMPARE_SAME_SUBMISSION: 'Vui lòng chọn 2 bài nộp khác nhau để so sánh.', // MSG-25
     COMPARE_DIFFERENT_SHEET: 'Chỉ so sánh được hai bài nộp của cùng một bản nhạc.'
   });
