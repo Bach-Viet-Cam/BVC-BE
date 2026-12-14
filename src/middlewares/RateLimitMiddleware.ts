@@ -16,7 +16,7 @@ interface Bucket {
 
 const CLEANUP_EVERY_MS = 60_000;
 
-export const RATE_LIMIT_MESSAGE = (seconds: number): string =>
+const RATE_LIMIT_MESSAGE = (seconds: number): string =>
   `Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau ${seconds} giây.`;
 
 // Giới hạn số request theo IP trong một khung thời gian cố định (bộ nhớ trong tiến trình, đủ cho một instance BE).
