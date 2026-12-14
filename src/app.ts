@@ -12,6 +12,7 @@ import { registerErrorHandlers } from './middlewares/ErrorMiddleware.ts';
 
 export function createApp(): Express {
   const app = express();
+  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
   app.use(helmet());
   const corsOptions: CorsOptions = {
     credentials: true,
