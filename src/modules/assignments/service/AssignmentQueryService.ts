@@ -52,12 +52,15 @@ export default class AssignmentQueryService {
   }
 
   // One read model for the lecturer assignment page and its assign dialog: the current-semester classes with their assignments.
-  static async getOverview(lecturerId: string, now: Date = new Date()): Promise<Backend.AssignmentOverviewDTO> {
+  // requestedSemester (a configured semester name) lets the lecturer look at another semester; unknown names fall back to the current one.
+  static async getOverview(lecturerId: string, requestedSemester?: string, now: Date = new Date()): Promise<Backend.AssignmentOverviewDTO> {
     const semesters = await SystemConfigService.getSemesters();
-    const semester = SemesterPolicyService.findCurrent(semesters, now);
+    const current = SemesterPolicyService.findCurrent(semesters, now);
+    const semester = semesters.find((item) => item.name === requestedSemester) ?? current;
     if (!semester) {
-      return { semester: null, emptyReason: SemesterPolicyService.resolveEmptyReason({ semesters, current: null, classCount: 0 }), classes: [], sheetStats: [] };
+      return { semester: null, semesters, isCurrentSemester: false, emptyReason: SemesterPolicyService.resolveEmptyReason({ semesters, current: null, classCount: 0 }), classes: [], sheetStats: [] };
     }
+    const isCurrentSemester = semester.name === current?.name;
 
     const classRecords = await AssignmentRepository.findClassesWithAssignments(lecturerId, semester.name);
     const counts = await AssignmentQueryService.loadCopyCounts(classRecords);
@@ -66,7 +69,7 @@ export default class AssignmentQueryService {
       const assignments = record.assignments.map((assignment) => AssignmentDTO.toOverviewAssignment(assignment, counts.forAssignment(record.id, assignment.id)));
       return { id: record.id, name: record.name, status: record.status, memberCount: (counts.membersByClass.get(record.id) ?? new Set<string>()).size, assignments };
     });
-    return { semester, emptyReason: SemesterPolicyService.resolveEmptyReason({ semesters, current: semester, classCount: classes.length }), classes, sheetStats: await AssignmentQueryService.buildSheetStats(classRecords, counts.membersByClass, now) };
+    return { semester, semesters, isCurrentSemester, emptyReason: SemesterPolicyService.resolveEmptyReason({ semesters, current: semester, classCount: classes.length }), classes, sheetStats: await AssignmentQueryService.buildSheetStats(classRecords, counts.membersByClass, now) };
   }
 
   // One entry per sheet, scoped exactly like getSheetGroup; a single practice query serves every sheet.

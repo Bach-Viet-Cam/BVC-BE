@@ -78,7 +78,11 @@ export default class AssignmentValidation {
 
   static readonly assignSchema = z.object({ body: z.object({ assignmentIds: idList, classIds: idList }), params: z.object({}), query: emptyQuery });
 
-  static readonly overviewSchema = z.object({ body: z.unknown(), params: z.object({}), query: emptyQuery });
+  static readonly overviewSchema = z.object({
+    body: z.unknown(),
+    params: z.object({}),
+    query: z.object({ semester: z.string().trim().min(1).max(100).optional() })
+  });
 
   static readonly sheetGroupSchema = z.object({ body: z.unknown(), params: z.object({ sheetMusicId: z.uuid() }), query: emptyQuery });
 

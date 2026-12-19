@@ -220,7 +220,11 @@ declare namespace Backend {
   }
 
   interface AssignmentOverviewDTO {
+    // The semester on screen: the requested one, else the current one
     semester: Semester | null;
+    // Every configured semester, for the picker
+    semesters: Semester[];
+    isCurrentSemester: boolean;
     emptyReason: OverviewEmptyReason | null;
     classes: OverviewClassDTO[];
     sheetStats: OverviewSheetStatDTO[];

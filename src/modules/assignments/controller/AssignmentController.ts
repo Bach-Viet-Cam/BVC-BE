@@ -70,7 +70,8 @@ export default class AssignmentController {
   }
 
   static async getOverview(request: Request, response: Response): Promise<Response> {
-    return ApiResponse.sendSuccessResponse(response, { data: await AssignmentQueryService.getOverview(AssignmentController.getLecturerId(request)) });
+    const { query } = AssignmentController.getValidated<unknown, unknown, { semester?: string }>(request);
+    return ApiResponse.sendSuccessResponse(response, { data: await AssignmentQueryService.getOverview(AssignmentController.getLecturerId(request), query.semester) });
   }
 
   static async getSheetGroup(request: Request, response: Response): Promise<Response> {
